@@ -93,48 +93,48 @@
     <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-10">
       <div class="p-4 rounded-xl bg-spot-bright/10 border border-spot-bright/40 text-center">
         <div class="text-xs font-bold text-spot-bright mb-1">⚡ Blitz</div>
-        <div class="text-2xl font-extrabold text-white">21 / 21</div>
+        <div class="text-2xl font-extrabold text-white">25 / 25</div>
         <div class="text-[11px] text-spot-bright mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Postman</div>
-        <div class="text-2xl font-bold text-white">3 / 21</div>
+        <div class="text-2xl font-bold text-white">5 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Yaak</div>
-        <div class="text-2xl font-bold text-white">2 / 21</div>
+        <div class="text-2xl font-bold text-white">3 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Bruno</div>
-        <div class="text-2xl font-bold text-white">2 / 21</div>
+        <div class="text-2xl font-bold text-white">2 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Hoppscotch</div>
-        <div class="text-2xl font-bold text-white">1 / 21</div>
+        <div class="text-2xl font-bold text-white">1 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Insomnia</div>
-        <div class="text-2xl font-bold text-white">1 / 21</div>
+        <div class="text-2xl font-bold text-white">2 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
       <div class="p-4 rounded-xl panel text-center">
         <div class="text-xs font-semibold text-slate-300 mb-1">Thunder Client</div>
-        <div class="text-2xl font-bold text-white">1 / 21</div>
+        <div class="text-2xl font-bold text-white">1 / 25</div>
         <div class="text-[11px] text-spot-muted mt-0.5">Full Wins</div>
       </div>
     </section>
 
     <!-- Category Filter Pills -->
     <div class="flex flex-wrap items-center justify-center gap-2 mb-6" id="filter-bar">
-      <button type="button" onclick="filterRows('all', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">All (21)</button>
+      <button type="button" onclick="filterRows('all', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">All (25)</button>
       <button type="button" onclick="filterRows('ai', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">AI &amp; MCP (6)</button>
-      <button type="button" onclick="filterRows('speed', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Speed &amp; Privacy (3)</button>
-      <button type="button" onclick="filterRows('git', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Git &amp; Migration (5)</button>
-      <button type="button" onclick="filterRows('protocols', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Protocols &amp; Testing (5)</button>
+      <button type="button" onclick="filterRows('speed', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Speed &amp; UX (4)</button>
+      <button type="button" onclick="filterRows('git', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Git, Security &amp; Migration (6)</button>
+      <button type="button" onclick="filterRows('protocols', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Protocols &amp; Testing (7)</button>
       <button type="button" onclick="filterRows('pricing', this)" class="cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel text-spot-muted hover:text-white transition-colors">Docs &amp; Pricing (2)</button>
     </div>
 
@@ -263,8 +263,29 @@
             <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>Tied to IDE</td>
           </tr>
 
+          <tr data-cat="speed" class="hover:bg-white/[0.03] transition-colors">
+            <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">Slash-Path Command Palette (<code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1.5 py-0.5 rounded">⌘/Ctrl+K</code>) + Live <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1.5 py-0.5 rounded">{{var}}</code> Hover Edit</td>
+            <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>Jump + edit inline</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic search</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>Basic filter</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Palette only</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic search</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Palette only</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>Basic filter</td>
+          </tr>
+
           <!-- Git & Migration -->
           <tr data-cat="git" class="bg-spot-elevated/90 border-y border-white/10"><td colspan="8" class="py-3 px-5 text-[11px] font-bold uppercase tracking-widest text-emerald-300">Git, Secrets &amp; Migration</td></tr>
+          <tr data-cat="git" class="hover:bg-white/[0.03] transition-colors">
+            <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">mTLS Client Certs (PEM / PKCS#12) + Custom Proxy</td>
+            <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>PEM + PKCS#12 + Proxy</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-200"><span class="text-emerald-400 font-semibold mr-1">✓</span>Yes</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Limited</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-200"><span class="text-emerald-400 font-semibold mr-1">✓</span>Yes</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Desktop only</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-200"><span class="text-emerald-400 font-semibold mr-1">✓</span>Yes</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Paid tier</td>
+          </tr>
           <tr data-cat="git" class="hover:bg-white/[0.03] transition-colors">
             <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">Free Git-Native Team Sync</td>
             <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>JSON · any Git repo (secrets redacted)</td>
@@ -359,6 +380,26 @@
             <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Paid tier</td>
           </tr>
           <tr data-cat="protocols" class="hover:bg-white/[0.03] transition-colors">
+            <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">Dedicated WebSocket Socket Deck (IN/OUT Timeline, Presets, Heartbeat)</td>
+            <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>Full Socket Deck</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic log</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>None</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic log</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic log</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Basic log</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>None</td>
+          </tr>
+          <tr data-cat="protocols" class="hover:bg-white/[0.03] transition-colors">
+            <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">Boa Rust JS Engine (<code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1.5 py-0.5 rounded">pm.*</code> / <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1.5 py-0.5 rounded">blitz.*</code> + Quick-Extract Pills)</td>
+            <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>Native Rust JS</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-200"><span class="text-emerald-400 font-semibold mr-1">✓</span>Node sandbox</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Partial <code class="font-mono text-[11px] text-amber-200 bg-white/10 px-1 py-0.5 rounded">pm.*</code></td>
+            <td class="py-4 px-4 text-center leading-relaxed text-slate-500"><span class="text-rose-400/80 mr-1">✕</span>No <code class="font-mono text-[11px] text-slate-400 bg-white/5 px-1 py-0.5 rounded">pm.*</code></td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Custom <code class="font-mono text-[11px] text-amber-200 bg-white/10 px-1 py-0.5 rounded">pw.*</code></td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Limited</td>
+            <td class="py-4 px-4 text-center leading-relaxed text-amber-200/90"><span class="text-amber-400 mr-1">◐</span>Scriptless / paid</td>
+          </tr>
+          <tr data-cat="protocols" class="hover:bg-white/[0.03] transition-colors">
             <td class="py-4 px-5 font-medium leading-relaxed text-slate-100 sticky left-0 bg-spot-black z-10 border-r border-white/[0.07]">Capture Proxy + Cookie Jar + <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1.5 py-0.5 rounded">pm.visualizer</code></td>
             <td class="py-4 px-4 text-center leading-relaxed font-semibold text-white bg-emerald-500/[0.07] border-x border-emerald-400/15"><span class="text-emerald-400 mr-1">✓</span>All 3 built-in offline</td>
             <td class="py-4 px-4 text-center leading-relaxed text-slate-200"><span class="text-emerald-400 font-semibold mr-1">✓</span>Yes</td>
@@ -394,6 +435,374 @@
         </tbody>
       </table>
     </div>
+
+    <!-- Only in Blitz Showcase -->
+    <section class="mb-14">
+      <div class="text-center max-w-2xl mx-auto mb-8">
+        <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-2">ONLY IN BLITZ</span>
+        <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Built-in Features Competitors Don&apos;t Ship</h2>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-purple-300">REAL-TIME WORKBENCH</div>
+          <h3 class="text-base font-bold text-white">Dedicated WebSocket Socket Deck</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Live IN/OUT frame timeline, saved message presets, auto-ping heartbeat, and built-in JSON beautifier — not just a raw log box.</p>
+        </div>
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-emerald-300">AI AGENT BRIDGE</div>
+          <h3 class="text-base font-bold text-white">53-Tool MCP + 1-Command Setup</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Run <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">blitz mcp setup --all</code> to wire Cursor, Claude, Windsurf, VS Code, Zed, Cline, and Roo in seconds.</p>
+        </div>
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-pink-300">NON-DESTRUCTIVE SYNC</div>
+          <h3 class="text-base font-bold text-white">OpenAPI Live Disk Watch</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Watches your OpenAPI 3.0 YAML/JSON on disk and reconciles new endpoints without wiping your tests, scripts, or auth.</p>
+        </div>
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-cyan-300">GIT-NATIVE TEAMS</div>
+          <h3 class="text-base font-bold text-white">Branch-per-Env + Keychain Guard</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Syncs <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">env/*</code> branches with 3-way merge &amp; inline diffs while stripping <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">{{vault:key}}</code> secrets from commits.</p>
+        </div>
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-amber-300">ZERO-CLOUD DEBUGGING</div>
+          <h3 class="text-base font-bold text-white">4xx/5xx Diagnose + Slash-Path</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Offline failure diagnostics, natural-language search, and <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">⌘/Ctrl+K</code> slash-path jumping (<code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">col/folder/req</code>).</p>
+        </div>
+        <div class="p-5 rounded-2xl panel panel-hover space-y-2">
+          <div class="text-xs font-mono font-bold text-orange-300">ALL-IN-ONE LOCAL LAB</div>
+          <h3 class="text-base font-bold text-white">Local Mocks + VUs + HTML Docs</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">Spin up <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">127.0.0.1</code> header-matched mocks, run VU load tests, and export standalone Swagger/HTML docs offline.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cloud & RAM Tax Calculator -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+        <div>
+          <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-2">CLOUD &amp; RAM TAX CALCULATOR</span>
+          <h2 class="text-2xl font-bold text-white mb-2">See What Your Current Tool Costs</h2>
+          <p class="text-xs sm:text-sm text-spot-muted leading-relaxed mb-6">
+            Slide your team size and pick what you use today to see yearly seat savings, RAM freed per machine, and CLI startup speedup with Blitz.
+          </p>
+
+          <div class="space-y-4">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-2">
+                <span class="font-medium text-slate-200">Team Size</span>
+                <span id="tax-team-label" class="font-mono font-bold text-spot-bright">5 developers</span>
+              </div>
+              <input id="tax-team-slider" type="range" min="1" max="50" value="5" oninput="updateTaxCalc()" class="w-full accent-emerald-400 cursor-pointer">
+            </div>
+
+            <div>
+              <div class="text-xs font-medium text-slate-200 mb-2">Current Tool</div>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="setTaxTool('postman', this)" class="tax-tool-btn px-3 py-2 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">Postman</button>
+                <button type="button" onclick="setTaxTool('insomnia', this)" class="tax-tool-btn px-3 py-2 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">Insomnia</button>
+                <button type="button" onclick="setTaxTool('bruno', this)" class="tax-tool-btn px-3 py-2 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">Bruno Golden</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+          <div class="p-4 rounded-xl panel-subtle border border-emerald-400/20 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] font-mono uppercase text-spot-muted">Annual Seat Savings</div>
+              <div id="tax-saved" class="text-2xl font-extrabold text-emerald-400 mt-0.5">$1,140 / yr</div>
+            </div>
+            <div class="text-xs font-mono text-slate-300 text-right">$0 w/ Blitz<br><span class="text-[11px] text-spot-muted">MIT Open Source</span></div>
+          </div>
+          <div class="p-4 rounded-xl panel-subtle flex items-center justify-between">
+            <div>
+              <div class="text-[11px] font-mono uppercase text-spot-muted">RAM Freed / Dev</div>
+              <div id="tax-ram" class="text-xl font-bold text-white mt-0.5">~1,000 MB</div>
+            </div>
+            <div class="text-xs font-mono text-spot-muted text-right">~200 MB GUI<br>~10 MB CLI</div>
+          </div>
+          <div class="p-4 rounded-xl panel-subtle flex items-center justify-between">
+            <div>
+              <div class="text-[11px] font-mono uppercase text-spot-muted">Startup Speedup</div>
+              <div id="tax-speed" class="text-xl font-bold text-white mt-0.5">175x faster CLI</div>
+            </div>
+            <div class="text-xs font-mono text-spot-muted text-right">&lt;20 ms CLI<br>vs <span id="tax-old-ms">3,500 ms</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Switch in 10 Seconds Tabs -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+          <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">ZERO-FRICTION MIGRATION</span>
+          <h2 class="text-2xl font-bold text-white">Switch in 10 Seconds</h2>
+        </div>
+        <div class="flex flex-wrap gap-2" id="mig-tabs">
+          <button type="button" onclick="selectMigration('postman', this)" class="mig-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">Postman v2.1</button>
+          <button type="button" onclick="selectMigration('openapi', this)" class="mig-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">OpenAPI 3.0</button>
+          <button type="button" onclick="selectMigration('har', this)" class="mig-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">HAR 1.2</button>
+          <button type="button" onclick="selectMigration('curl', this)" class="mig-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">cURL</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="p-4 rounded-xl panel-subtle">
+          <div class="text-[11px] font-mono text-spot-bright mb-1">1. IN BLITZ GUI</div>
+          <div id="mig-gui" class="text-sm font-semibold text-white mb-1">File ▾ → Import Postman Collection / Env JSON</div>
+          <p id="mig-keep" class="text-xs text-spot-muted leading-relaxed">Preserves folders, auth, headers, body, collection vars, and <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">pm.*</code> scripts.</p>
+        </div>
+        <div class="p-4 rounded-xl panel-subtle">
+          <div class="text-[11px] font-mono text-spot-bright mb-1">2. VIA AI AGENT (MCP)</div>
+          <div id="mig-mcp" class="text-sm font-mono font-semibold text-emerald-200 mb-1">blitz_import_collection</div>
+          <p class="text-xs text-spot-muted leading-relaxed">Ask Cursor or Claude Code to import or sync directly from a file path or raw payload.</p>
+        </div>
+        <div class="p-4 rounded-xl panel-subtle">
+          <div class="text-[11px] font-mono text-spot-bright mb-1">3. SHARE WITH TEAM</div>
+          <div class="text-sm font-semibold text-white mb-1">Commit plain JSON to any Git repo</div>
+          <p class="text-xs text-spot-muted leading-relaxed">Secrets stay in macOS Keychain / Vault and are auto-stripped before commits.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Git Merge Conflict Visualizer -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+          <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">GIT-NATIVE ARCHITECTURE</span>
+          <h2 class="text-2xl font-bold text-white">Side-by-Side Git Merge Diff Visualizer</h2>
+          <p class="text-xs text-spot-muted mt-1">Compare what happens when 2 teammates edit different endpoints &amp; push to Git.</p>
+        </div>
+        <div class="flex gap-2" id="gitdiff-tabs">
+          <button type="button" onclick="selectGitDiff('blitz', this)" class="gd-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">⚡ Blitz Split JSON</button>
+          <button type="button" onclick="selectGitDiff('postman', this)" class="gd-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">Postman Blob</button>
+        </div>
+      </div>
+
+      <div id="gitdiff-view" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="rounded-xl panel-subtle border border-emerald-400/25 overflow-hidden">
+          <div class="px-4 py-2.5 bg-emerald-500/10 border-b border-emerald-400/20 flex items-center justify-between text-xs font-mono">
+            <span class="text-emerald-300 font-semibold">git diff env/staging · orders.json</span>
+            <span class="text-emerald-400">✓ Clean 3-way merge</span>
+          </div>
+          <pre class="p-4 text-[11px] sm:text-xs font-mono leading-relaxed overflow-x-auto text-slate-300"><code>  "name": "List Orders",
+  "method": "GET",
+<span class="text-rose-300 bg-rose-500/10 block px-1">- "url": "{{baseUrl}}/v1/orders",</span>
+<span class="text-emerald-300 bg-emerald-500/10 block px-1">+ "url": "{{baseUrl}}/v2/orders?limit=50",</span>
+  "auth": { "token": "<span class="text-amber-300">{{vault:stripe_key}}</span>" } <span class="text-spot-muted">// Keychain only</span></code></pre>
+        </div>
+        <div class="rounded-xl panel-subtle border border-white/10 p-5 flex flex-col justify-between space-y-3">
+          <div>
+            <div class="text-xs font-mono font-bold text-emerald-300 mb-1">WHY IT NEVER BREAKS GIT</div>
+            <h3 class="text-base font-bold text-white mb-2">1 File per Scope + Auto-Redacted Secrets</h3>
+            <ul class="text-xs text-spot-muted space-y-1.5 leading-relaxed">
+              <li><span class="text-emerald-400 mr-1">✓</span>Teammates editing separate folders never collide.</li>
+              <li><span class="text-emerald-400 mr-1">✓</span><code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">current</code> env values &amp; <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">{{vault:key}}</code> stay local — zero leaked API keys.</li>
+              <li><span class="text-emerald-400 mr-1">✓</span>Built-in 3-way conflict resolver inside Blitz UI.</li>
+            </ul>
+          </div>
+          <div class="text-[11px] font-mono text-spot-muted pt-2 border-t border-white/5">
+            Branch model: <span class="text-slate-200">env/local</span> · <span class="text-slate-200">env/staging</span> · <span class="text-slate-200">env/production</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2-Window Admin vs User Session Split Demo -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+          <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">ISOLATED MULTI-WINDOW SESSIONS</span>
+          <h2 class="text-2xl font-bold text-white">2-Window Admin vs User Session Split</h2>
+          <p class="text-xs text-spot-muted mt-1">Run <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">blitz --session admin</code> &amp; <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">blitz --session user</code> side-by-side with isolated cookies, JWTs &amp; env state.</p>
+        </div>
+        <button type="button" onclick="runSessionSplit()" class="bg-spot-bright text-slate-950 hover:bg-emerald-400 font-semibold text-xs px-4 py-2.5 rounded-xl transition-all shrink-0">
+          ▶ Send Both Simultaneously
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="rounded-xl panel-subtle border border-emerald-400/25 overflow-hidden">
+          <div class="px-4 py-2.5 bg-spot-elevated border-b border-white/10 flex items-center justify-between text-xs font-mono">
+            <span class="text-white font-semibold">Window 1 · <span class="text-emerald-300">--session admin</span></span>
+            <span id="sess-a-badge" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">200 OK · 14ms</span>
+          </div>
+          <div class="p-4 space-y-2.5 text-xs font-mono">
+            <div class="text-spot-muted">GET <span class="text-slate-200">https://api.app.dev/v2/admin/orders</span></div>
+            <div class="text-[11px] text-spot-muted">Cookie: <span class="text-emerald-200">sid=adm_99f2</span> · JWT: <span class="text-emerald-200">role=admin</span></div>
+            <pre id="sess-a-body" class="p-3 rounded-lg bg-black/40 text-emerald-200 text-[11px] overflow-x-auto">{"role":"admin","total_orders":1482,"pii_visible":true}</pre>
+          </div>
+        </div>
+
+        <div class="rounded-xl panel-subtle border border-cyan-400/25 overflow-hidden">
+          <div class="px-4 py-2.5 bg-spot-elevated border-b border-white/10 flex items-center justify-between text-xs font-mono">
+            <span class="text-white font-semibold">Window 2 · <span class="text-cyan-300">--session user</span></span>
+            <span id="sess-b-badge" class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">403 Forbidden · 11ms</span>
+          </div>
+          <div class="p-4 space-y-2.5 text-xs font-mono">
+            <div class="text-spot-muted">GET <span class="text-slate-200">https://api.app.dev/v2/admin/orders</span></div>
+            <div class="text-[11px] text-spot-muted">Cookie: <span class="text-cyan-200">sid=usr_18c4</span> · JWT: <span class="text-cyan-200">role=member</span></div>
+            <pre id="sess-b-body" class="p-3 rounded-lg bg-black/40 text-amber-200 text-[11px] overflow-x-auto">{"error":"forbidden","required_role":"admin"}</pre>
+          </div>
+        </div>
+      </div>
+      <div class="mt-3 text-xs text-spot-muted flex flex-wrap items-center justify-between gap-2">
+        <span><strong class="text-rose-400">Postman / Bruno / Insomnia:</strong> Shared global cookie jar &amp; env state — testing RBAC means logging out or duplicating envs.</span>
+        <span class="font-mono text-emerald-300">Blitz: Zero state clobbering</span>
+      </div>
+    </section>
+
+    <!-- Horizontal Benchmark Bar Chart (Speed & RAM) -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="mb-6">
+        <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">BENCHMARK VISUALIZER</span>
+        <h2 class="text-2xl font-bold text-white">Speed &amp; Memory Footprint at a Glance</h2>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div class="space-y-3.5">
+          <div class="text-xs font-mono font-semibold text-slate-300 uppercase tracking-wider">Cold CLI / Startup Time (lower is faster)</div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-semibold text-white">⚡ Blitz CLI / MCP</span><span class="font-mono text-spot-bright font-bold">&lt; 20 ms</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-spot-bright rounded-full" style="width: 2%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Yaak</span><span class="font-mono text-spot-muted">~450 ms</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-slate-500 rounded-full" style="width: 13%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Hoppscotch</span><span class="font-mono text-spot-muted">~800 ms</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-slate-500 rounded-full" style="width: 23%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Bruno</span><span class="font-mono text-spot-muted">~1,200 ms</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-amber-400/70 rounded-full" style="width: 34%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Postman</span><span class="font-mono text-rose-300">~3,500 ms</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-rose-400/80 rounded-full" style="width: 100%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3.5">
+          <div class="text-xs font-mono font-semibold text-slate-300 uppercase tracking-wider">Idle Memory Footprint (lower is lighter)</div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-semibold text-white">⚡ Blitz CLI / MCP</span><span class="font-mono text-spot-bright font-bold">~10 MB</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-spot-bright rounded-full" style="width: 2%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-semibold text-white">⚡ Blitz Desktop GUI</span><span class="font-mono text-emerald-300 font-semibold">~200 MB</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-emerald-400 rounded-full" style="width: 17%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Yaak</span><span class="font-mono text-spot-muted">~120 MB</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-slate-500 rounded-full" style="width: 10%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Bruno</span><span class="font-mono text-spot-muted">150–300 MB</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-amber-400/70 rounded-full" style="width: 25%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Postman</span><span class="font-mono text-rose-300">800 MB – 1.5 GB</span></div>
+              <div class="h-2.5 rounded-full bg-white/5 overflow-hidden"><div class="h-full bg-rose-400/80 rounded-full" style="width: 100%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inside the Binary Architecture X-Ray -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="mb-6">
+        <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">ARCHITECTURE X-RAY</span>
+        <h2 class="text-2xl font-bold text-white">Inside the Binary: Why Blitz Feels Instant</h2>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="p-5 rounded-xl panel-subtle border border-rose-400/20 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-rose-300">Electron API Clients (Postman / Bruno / Insomnia)</span>
+            <span class="text-[11px] font-mono text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded">Multi-Process</span>
+          </div>
+          <div class="space-y-2 text-xs font-mono">
+            <div class="p-2.5 rounded-lg bg-rose-500/10 border border-rose-400/15 text-slate-200">1. Bundled Chromium Browser (~150 MB+)</div>
+            <div class="p-2.5 rounded-lg bg-rose-500/10 border border-rose-400/15 text-slate-200">2. V8 JavaScript Runtime + Node.js</div>
+            <div class="p-2.5 rounded-lg bg-rose-500/10 border border-rose-400/15 text-slate-200">3. Electron IPC Bridge + React Hydration</div>
+            <div class="p-2.5 rounded-lg bg-rose-500/10 border border-rose-400/15 text-slate-200">4. Separate CLI Runtime (Newman / Node)</div>
+          </div>
+        </div>
+
+        <div class="p-5 rounded-xl panel-subtle border border-emerald-400/30 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-white">⚡ Blitz Single-Binary Stack</span>
+            <span class="text-[11px] font-mono text-spot-bright bg-emerald-500/15 px-2 py-0.5 rounded">~24 MB Native</span>
+          </div>
+          <div class="space-y-2 text-xs font-mono">
+            <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-white">1. Pure Rust Core (Tokio + Hyper + Dioxus)</div>
+            <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-white">2. OS Native WebView (Zero bundled Chromium)</div>
+            <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-white">3. Embedded Boa Rust JS Engine (<code class="text-emerald-200">pm.*</code>)</div>
+            <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-white">4. Same Binary Runs GUI + CLI (<code class="text-emerald-200">blitz run</code>) + 53-Tool MCP</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 Real-World Disasters Stress Test -->
+    <section class="mb-14 panel rounded-2xl p-6 sm:p-8 border border-white/10">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+          <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-1">STRESS TEST</span>
+          <h2 class="text-2xl font-bold text-white">3 Real-World Disasters: Who Survives?</h2>
+        </div>
+        <div class="flex flex-wrap gap-2" id="disaster-tabs">
+          <button type="button" onclick="selectDisaster('paywall', this)" class="dis-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors">1. Vendor Paywalls</button>
+          <button type="button" onclick="selectDisaster('leak', this)" class="dis-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">2. git add .env</button>
+          <button type="button" onclick="selectDisaster('offline', this)" class="dis-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors">3. Wi-Fi Dies</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="p-5 rounded-xl panel-subtle border border-rose-400/25 space-y-2">
+          <div class="text-xs font-mono font-bold text-rose-300">CLOUD / PAYWALLED CLIENTS</div>
+          <h3 id="dis-bad-title" class="text-base font-bold text-white">Locked Out or Forced to Upgrade</h3>
+          <p id="dis-bad-desc" class="text-xs text-spot-muted leading-relaxed">Free Scratch Pad sunsets, seat prices jump to $19+/user/mo, or team features hit a Golden Edition paywall.</p>
+        </div>
+        <div class="p-5 rounded-xl panel-subtle border border-emerald-400/30 space-y-2">
+          <div class="text-xs font-mono font-bold text-emerald-300">⚡ BLITZ</div>
+          <h3 id="dis-good-title" class="text-base font-bold text-white">Plain JSON on Your Disk · MIT Forever</h3>
+          <p id="dis-good-desc" class="text-xs text-slate-200 leading-relaxed">No cloud gatekeeper, no license server, no feature paywalls. Your collections live in your own Git repo forever.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Honest Fit & Security Strip -->
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-14">
+      <div class="p-6 rounded-2xl panel border border-white/10 space-y-2.5">
+        <div class="text-xs font-mono font-bold text-amber-300">HONEST FIT · WHEN NOT TO PICK BLITZ</div>
+        <h3 class="text-lg font-bold text-white">When Another Tool Fits Better</h3>
+        <ul class="text-xs text-spot-muted space-y-2 leading-relaxed">
+          <li>• Need enterprise cloud SSO/RBAC, browser-hosted portals, or Postman Flows? <span class="text-slate-200">Postman / Hoppscotch Cloud</span> fits better.</li>
+          <li>• Need a visual extension strictly inside VS Code tabs? <span class="text-slate-200">Thunder Client</span> lives inside the editor.</li>
+          <li>• Want <span class="text-white font-medium">fast local Rust + Git sync + 53-tool AI MCP + zero paywalls</span>? Pick <span class="text-spot-bright font-semibold">Blitz</span>.</li>
+        </ul>
+      </div>
+      <div class="p-6 rounded-2xl panel border border-white/10 space-y-2.5 flex flex-col justify-between">
+        <div class="space-y-2.5">
+          <div class="text-xs font-mono font-bold text-emerald-300">TRUST &amp; SECURITY</div>
+          <h3 class="text-lg font-bold text-white">Zero Telemetry · Verified Local Secrets</h3>
+          <p class="text-xs text-spot-muted leading-relaxed">
+            No accounts, no analytics beacons, and no cloud storage. Credentials use macOS Keychain (<code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">Security.framework</code>) or local Vault, and MCP runs strictly over local stdio with zero open HTTP ports.
+          </p>
+        </div>
+        <div class="pt-2">
+          <a href="https://github.com/h3ma209/Blitz/blob/master/SECURITY.md" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs font-semibold text-spot-bright hover:underline">
+            <span>Read SECURITY.md disclosure &amp; threat model</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </div>
+    </section>
 
     <!-- Bottom CTA -->
     <section class="panel rounded-2xl p-8 text-center border border-spot-bright/25 bg-spot-bright/5">
@@ -460,6 +869,182 @@
       });
       if (btn) {
         btn.className = 'cmp-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors';
+      }
+    }
+
+    var currentTaxTool = 'postman';
+    var taxPresets = {
+      postman: { yearlyPerUser: 228, ramSaved: '~1,000 MB', speedup: '175x faster CLI', oldMs: '3,500 ms' },
+      insomnia: { yearlyPerUser: 144, ramSaved: '~300 MB', speedup: '75x faster CLI', oldMs: '1,500 ms' },
+      bruno: { yearlyPerUser: 19, ramSaved: '~150 MB', speedup: '60x faster CLI', oldMs: '1,200 ms' }
+    };
+
+    function setTaxTool(tool, btn) {
+      currentTaxTool = tool;
+      document.querySelectorAll('.tax-tool-btn').forEach(function (b) {
+        b.className = 'tax-tool-btn px-3 py-2 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors';
+      });
+      if (btn) {
+        btn.className = 'tax-tool-btn px-3 py-2 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors';
+      }
+      updateTaxCalc();
+    }
+
+    function updateTaxCalc() {
+      var slider = document.getElementById('tax-team-slider');
+      if (!slider) return;
+      var n = parseInt(slider.value, 10) || 1;
+      var p = taxPresets[currentTaxTool] || taxPresets.postman;
+      document.getElementById('tax-team-label').textContent = n + (n === 1 ? ' developer' : ' developers');
+      document.getElementById('tax-saved').textContent = '$' + (n * p.yearlyPerUser).toLocaleString() + ' / yr';
+      document.getElementById('tax-ram').textContent = p.ramSaved;
+      document.getElementById('tax-speed').textContent = p.speedup;
+      document.getElementById('tax-old-ms').textContent = p.oldMs;
+    }
+
+    var migData = {
+      postman: {
+        gui: 'File ▾ → Import Postman Collection / Env JSON',
+        keep: 'Preserves folders, auth, headers, body, collection vars, and pm.* scripts.',
+        mcp: 'blitz_import_collection'
+      },
+      openapi: {
+        gui: 'File ▾ → Import OpenAPI 3.0 (JSON or YAML)',
+        keep: 'Generates requests + enables Live Disk Watch without wiping your tests or auth.',
+        mcp: 'blitz_sync_openapi'
+      },
+      har: {
+        gui: 'File ▾ → Import HAR 1.2 Archive',
+        keep: 'Turns browser network captures directly into clean, replayable requests.',
+        mcp: 'blitz_import_har'
+      },
+      curl: {
+        gui: 'Paste raw cURL directly into URL bar or File ▾ → Import',
+        keep: 'Parses method, headers, cookies, auth, and body into a saved request instantly.',
+        mcp: 'blitz_import_curl'
+      }
+    };
+
+    function selectMigration(kind, btn) {
+      var d = migData[kind] || migData.postman;
+      document.getElementById('mig-gui').textContent = d.gui;
+      document.getElementById('mig-keep').textContent = d.keep;
+      document.getElementById('mig-mcp').textContent = d.mcp;
+      document.querySelectorAll('#mig-tabs .mig-tab').forEach(function (b) {
+        b.className = 'mig-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors';
+      });
+      if (btn) {
+        btn.className = 'mig-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors';
+      }
+    }
+
+    function selectGitDiff(mode, btn) {
+      document.querySelectorAll('#gitdiff-tabs .gd-tab').forEach(function (b) {
+        b.className = 'gd-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors';
+      });
+      if (btn) {
+        btn.className = 'gd-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors';
+      }
+      var view = document.getElementById('gitdiff-view');
+      if (!view) return;
+      if (mode === 'postman') {
+        view.innerHTML =
+          '<div class="rounded-xl panel-subtle border border-rose-400/25 overflow-hidden">' +
+            '<div class="px-4 py-2.5 bg-rose-500/10 border-b border-rose-400/20 flex items-center justify-between text-xs font-mono">' +
+              '<span class="text-rose-300 font-semibold">git merge origin/main · collection.json</span>' +
+              '<span class="text-rose-400">✕ 142-line conflict</span>' +
+            '</div>' +
+            '<pre class="p-4 text-[11px] sm:text-xs font-mono leading-relaxed overflow-x-auto text-slate-300"><code><span class="text-rose-300 bg-rose-500/10 block px-1">&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD</span>' +
+              '  "_postman_id": "a91f...", "timestamp": 1733120911,\n' +
+              '  "url": { "raw": "{{base}}/v1/orders", "host": ["{{base}}"] }\n' +
+              '<span class="text-amber-300 bg-amber-500/10 block px-1">=======</span>' +
+              '  "_postman_id": "b42c...", "timestamp": 1733121402,\n' +
+              '  "value": "sk_live_51Nx...LEAKED_IN_ENV"\n' +
+              '<span class="text-rose-300 bg-rose-500/10 block px-1">&gt;&gt;&gt;&gt;&gt;&gt;&gt; origin/main</span></code></pre>' +
+          '</div>' +
+          '<div class="rounded-xl panel-subtle border border-white/10 p-5 flex flex-col justify-between space-y-3">' +
+            '<div>' +
+              '<div class="text-xs font-mono font-bold text-rose-300 mb-1">WHY MONOLITHIC EXPORTS HURT</div>' +
+              '<h3 class="text-base font-bold text-white mb-2">Noisy Metadata + Secret Leak Risk</h3>' +
+              '<ul class="text-xs text-spot-muted space-y-1.5 leading-relaxed">' +
+                '<li><span class="text-rose-400 mr-1">✕</span>Single giant JSON file conflicts whenever 2 devs edit anything.</li>' +
+                '<li><span class="text-rose-400 mr-1">✕</span>Postman pushes you to $19+/mo Cloud; plaintext <code class="font-mono text-[11px] bg-white/10 px-1 py-0.5 rounded">.env</code> files risk leaking keys.</li>' +
+                '<li><span class="text-rose-400 mr-1">✕</span>Noisy timestamps &amp; generated IDs pollute every PR diff.</li>' +
+              '</ul>' +
+            '</div>' +
+            '<div class="text-[11px] font-mono text-rose-300 pt-2 border-t border-white/5">Result: Manual conflict resolution or paid cloud seats</div>' +
+          '</div>';
+      } else {
+        view.innerHTML =
+          '<div class="rounded-xl panel-subtle border border-emerald-400/25 overflow-hidden">' +
+            '<div class="px-4 py-2.5 bg-emerald-500/10 border-b border-emerald-400/20 flex items-center justify-between text-xs font-mono">' +
+              '<span class="text-emerald-300 font-semibold">git diff env/staging · orders.json</span>' +
+              '<span class="text-emerald-400">✓ Clean 3-way merge</span>' +
+            '</div>' +
+            '<pre class="p-4 text-[11px] sm:text-xs font-mono leading-relaxed overflow-x-auto text-slate-300"><code>  "name": "List Orders",\n' +
+              '  "method": "GET",\n' +
+              '<span class="text-rose-300 bg-rose-500/10 block px-1">- "url": "{{baseUrl}}/v1/orders",</span>' +
+              '<span class="text-emerald-300 bg-emerald-500/10 block px-1">+ "url": "{{baseUrl}}/v2/orders?limit=50",</span>' +
+              '  "auth": { "token": "<span class="text-amber-300">{{vault:stripe_key}}</span>" } <span class="text-spot-muted">// Keychain only</span></code></pre>' +
+          '</div>' +
+          '<div class="rounded-xl panel-subtle border border-white/10 p-5 flex flex-col justify-between space-y-3">' +
+            '<div>' +
+              '<div class="text-xs font-mono font-bold text-emerald-300 mb-1">WHY IT NEVER BREAKS GIT</div>' +
+              '<h3 class="text-base font-bold text-white mb-2">1 File per Scope + Auto-Redacted Secrets</h3>' +
+              '<ul class="text-xs text-spot-muted space-y-1.5 leading-relaxed">' +
+                '<li><span class="text-emerald-400 mr-1">✓</span>Teammates editing separate folders never collide.</li>' +
+                '<li><span class="text-emerald-400 mr-1">✓</span><code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">current</code> env values &amp; <code class="font-mono text-[11px] text-emerald-200 bg-white/10 px-1 py-0.5 rounded">{{vault:key}}</code> stay local — zero leaked API keys.</li>' +
+                '<li><span class="text-emerald-400 mr-1">✓</span>Built-in 3-way conflict resolver inside Blitz UI.</li>' +
+              '</ul>' +
+            '</div>' +
+            '<div class="text-[11px] font-mono text-spot-muted pt-2 border-t border-white/5">Branch model: <span class="text-slate-200">env/local</span> · <span class="text-slate-200">env/staging</span> · <span class="text-slate-200">env/production</span></div>' +
+          '</div>';
+      }
+    }
+
+    var sessTick = 0;
+    function runSessionSplit() {
+      sessTick += 1;
+      var aLat = 10 + (sessTick % 7);
+      var bLat = 9 + ((sessTick + 3) % 6);
+      document.getElementById('sess-a-badge').textContent = '200 OK · ' + aLat + 'ms';
+      document.getElementById('sess-b-badge').textContent = '403 Forbidden · ' + bLat + 'ms';
+      document.getElementById('sess-a-body').textContent = JSON.stringify({ role: 'admin', total_orders: 1482 + sessTick, pii_visible: true });
+      document.getElementById('sess-b-body').textContent = JSON.stringify({ error: 'forbidden', required_role: 'admin', run: sessTick });
+    }
+
+    var disasterData = {
+      paywall: {
+        badTitle: 'Locked Out or Forced to Upgrade',
+        badDesc: 'Free Scratch Pad sunsets, seat prices jump to $19+/user/mo, or team features hit a Golden Edition paywall.',
+        goodTitle: 'Plain JSON on Your Disk · MIT Forever',
+        goodDesc: 'No cloud gatekeeper, no license server, no feature paywalls. Your collections live in your own Git repo forever.'
+      },
+      leak: {
+        badTitle: 'Production API Keys Pushed to Git',
+        badDesc: 'A teammate stages plaintext .env files or raw collection exports and accidentally commits live Stripe/AWS secrets.',
+        goodTitle: 'Keychain Vault + Auto-Stripped Commits',
+        goodDesc: 'Secrets live in macOS Keychain / Vault ({{vault:key}}), and current env values are stripped before Git commits.'
+      },
+      offline: {
+        badTitle: 'Cloud Login, Mocks & Docs Stop Working',
+        badDesc: 'On a flight or air-gapped VPN, cloud-synced collections, cloud mock URLs, docs portals, and cloud AI go dark.',
+        goodTitle: '100% Functional Offline',
+        goodDesc: 'Requests, localhost 127.0.0.1 mocks, static HTML docs, CI runner, and 4xx/5xx diagnostics all run locally.'
+      }
+    };
+
+    function selectDisaster(key, btn) {
+      var d = disasterData[key] || disasterData.paywall;
+      document.getElementById('dis-bad-title').textContent = d.badTitle;
+      document.getElementById('dis-bad-desc').textContent = d.badDesc;
+      document.getElementById('dis-good-title').textContent = d.goodTitle;
+      document.getElementById('dis-good-desc').textContent = d.goodDesc;
+      document.querySelectorAll('#disaster-tabs .dis-tab').forEach(function (b) {
+        b.className = 'dis-tab px-3.5 py-1.5 rounded-lg text-xs font-medium panel-subtle text-spot-muted hover:text-white transition-colors';
+      });
+      if (btn) {
+        btn.className = 'dis-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-spot-bright text-slate-950 transition-colors';
       }
     }
   </script>
