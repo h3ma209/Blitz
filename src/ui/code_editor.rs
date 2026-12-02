@@ -314,6 +314,14 @@ impl TextHistory {
     }
 }
 
+const EDITOR_MIN_HEIGHT_PX: i32 = 140;
+const EDITOR_MAX_HEIGHT_PX: i32 = 1400;
+const EDITOR_HEIGHT_STEP_PX: i32 = 80;
+
+pub(crate) fn clamp_editor_height_px(px: i32) -> u32 {
+    px.clamp(EDITOR_MIN_HEIGHT_PX, EDITOR_MAX_HEIGHT_PX) as u32
+}
+
 /// Multiline editor with optional JS highlighting, `{{` variables, and `blitz.*` completions.
 #[component]
 pub fn MultilineCodeField(
@@ -333,6 +341,8 @@ pub fn MultilineCodeField(
     let mut last_sent = use_signal(|| value.clone());
     let mut history = use_signal(|| TextHistory::new(&value));
     let mut live_vars = use_signal(|| vars.clone());
+    let mut custom_height_px = use_signal(|| None::<u32>);
+    let mut height_drag = use_signal(|| None::<(f64, u32)>);
 
     use_effect(use_reactive((&vars,), move |(next_vars,)| {
         live_vars.set(next_vars);
@@ -404,12 +414,18 @@ pub fn MultilineCodeField(
         class.clone()
     };
     let host_class = "var-highlight-host var-highlight-host-multiline code-editor-host";
+    let base_style = style.as_deref().unwrap_or("");
+    let textarea_style = if let Some(h) = custom_height_px() {
+        format!("{base_style} height: {h}px; min-height: {h}px; max-height: none;")
+    } else {
+        base_style.to_string()
+    };
 
     let textarea = rsx! {
         textarea {
             id: "{field_id()}",
             class: "{ta_class}",
-            style: style.as_deref().unwrap_or(""),
+            style: "{textarea_style}",
             value: "{current_val()}",
             placeholder: "{placeholder}",
             rows: "{rows_attr}",
@@ -822,6 +838,97 @@ pub fn MultilineCodeField(
                     super::icons::ActionIcon { name: "redo", size: 15 }
                     span { "Redo" }
                 }
+                button {
+                    class: "code-action-btn",
+                    r#type: "button",
+                    title: "Decrease editor height (-80px)",
+                    onclick: {
+                        let id = field_id();
+                        move |_| {
+                            if let Some(cur_h) = custom_height_px() {
+                                custom_height_px.set(Some(clamp_editor_height_px(
+                                    cur_h as i32 - EDITOR_HEIGHT_STEP_PX,
+                                )));
+                            } else {
+                                let id = id.clone();
+                                spawn(async move {
+                                    let measured = measure_textarea_height(&id).await.unwrap_or(240);
+                                    custom_height_px.set(Some(clamp_editor_height_px(
+                                        measured as i32 - EDITOR_HEIGHT_STEP_PX,
+                                    )));
+                                });
+                            }
+                        }
+                    },
+                    span { "−" }
+                }
+                button {
+                    class: "code-action-btn",
+                    r#type: "button",
+                    title: "Increase editor height (+80px)",
+                    onclick: {
+                        let id = field_id();
+                        move |_| {
+                            if let Some(cur_h) = custom_height_px() {
+                                custom_height_px.set(Some(clamp_editor_height_px(
+                                    cur_h as i32 + EDITOR_HEIGHT_STEP_PX,
+                                )));
+                            } else {
+                                let id = id.clone();
+                                spawn(async move {
+                                    let measured = measure_textarea_height(&id).await.unwrap_or(240);
+                                    custom_height_px.set(Some(clamp_editor_height_px(
+                                        measured as i32 + EDITOR_HEIGHT_STEP_PX,
+                                    )));
+                                });
+                            }
+                        }
+                    },
+                    span { "+" }
+                }
+            }
+            div {
+                class: if height_drag().is_some() { "code-editor-resizer active" } else { "code-editor-resizer" },
+                title: "Drag to resize editor height (double-click to reset)",
+                ondoubleclick: move |_| custom_height_px.set(None),
+                onmousedown: {
+                    let id = field_id();
+                    move |evt| {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        let start_y = evt.client_coordinates().y;
+                        let init_h = custom_height_px().unwrap_or(240);
+                        height_drag.set(Some((start_y, init_h)));
+                        if custom_height_px().is_none() {
+                            let id = id.clone();
+                            spawn(async move {
+                                if let Some(measured) = measure_textarea_height(&id).await {
+                                    let cur_drag = *height_drag.peek();
+                                    if let Some((sy, _)) = cur_drag {
+                                        height_drag.set(Some((sy, measured)));
+                                    }
+                                }
+                            });
+                        }
+                    }
+                },
+                span { class: "code-editor-resizer-grip", aria_hidden: "true" }
+                if let Some(h) = custom_height_px().filter(|_| height_drag().is_some()) {
+                    span { class: "code-editor-height-badge", "{h}px" }
+                }
+            }
+            if height_drag().is_some() {
+                div {
+                    class: "code-editor-resize-overlay",
+                    onmousemove: move |evt| {
+                        if let Some((start_y, start_h)) = height_drag() {
+                            let delta = (evt.client_coordinates().y - start_y).round() as i32;
+                            let next_h = clamp_editor_height_px(start_h as i32 + delta);
+                            custom_height_px.set(Some(next_h));
+                        }
+                    },
+                    onmouseup: move |_| height_drag.set(None),
+                }
             }
             if let Some(menu) = var_menu() {
                 if vars.is_some() {
@@ -1191,6 +1298,22 @@ async fn install_sync_editor_key_handlers(textarea_id: &str) {
     let _ = document::eval(&script).await;
 }
 
+async fn measure_textarea_height(textarea_id: &str) -> Option<u32> {
+    let script = format!(
+        r#"
+        const el = document.getElementById({id});
+        if (!el) return null;
+        return Math.round(el.getBoundingClientRect().height || el.offsetHeight || 240);
+        "#,
+        id = serde_json::to_string(textarea_id).unwrap_or_else(|_| "\"\"".into()),
+    );
+    document::eval(&script)
+        .await
+        .ok()
+        .and_then(|v| v.as_f64())
+        .map(|h| clamp_editor_height_px(h.round() as i32))
+}
+
 async fn apply_editor_undo_redo(textarea_id: &str, text: &str, byte_caret: usize) {
     let script = format!(
         r#"
@@ -1345,5 +1468,12 @@ mod tests {
         // Later keystroke after 600ms
         h.record("abc", 3, "abcd", 1900);
         assert_eq!(h.past.len(), 2);
+    }
+
+    #[test]
+    fn test_editor_height_clamping() {
+        assert_eq!(clamp_editor_height_px(20), 140);
+        assert_eq!(clamp_editor_height_px(500), 500);
+        assert_eq!(clamp_editor_height_px(9999), 1400);
     }
 }

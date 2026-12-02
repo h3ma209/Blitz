@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::core::{
     find_request_across, Collection, CollectionItem, HttpMethod, RequestDraft, RequestProtocol,
-    UiTheme,
+    ThemeSelection, UiTheme,
 };
 use crate::ui::workbench::cloud::switch_to_env;
 use crate::ui::workbench::method_class;
@@ -28,6 +28,8 @@ pub enum PaletteAction {
     OpenTrash,
     OpenSnippets,
     SwitchTheme(UiTheme),
+    SwitchCustomTheme(String),
+    ImportVsCodeTheme,
     SelectEnvironment(Option<Uuid>),
     OpenRequest {
         collection_id: Uuid,
@@ -772,6 +774,24 @@ fn build_entries(st: &WorkbenchState) -> (Vec<PaletteEntry>, HashMap<Uuid, Reque
     }
 
     // 4. Themes
+    entries.push(PaletteEntry {
+        category: "Theme",
+        title: "Theme: Import VS Code Theme…".into(),
+        subtitle: "Import a VS Code .json / .jsonc theme file".into(),
+        shortcut: None,
+        badge: None,
+        action: PaletteAction::ImportVsCodeTheme,
+    });
+    for ct in &st.app_settings.peek().ui.custom_themes {
+        entries.push(PaletteEntry {
+            category: "Theme",
+            title: format!("Theme: {}", ct.name),
+            subtitle: "Imported VS Code theme · Switch workbench appearance".into(),
+            shortcut: None,
+            badge: None,
+            action: PaletteAction::SwitchCustomTheme(ct.id.clone()),
+        });
+    }
     for &theme in UiTheme::all() {
         entries.push(PaletteEntry {
             category: "Theme",
@@ -971,11 +991,13 @@ pub fn CommandPalette(
             PaletteAction::OpenTrash => st.show_trash.set(true),
             PaletteAction::OpenSnippets => st.show_snippets.set(true),
             PaletteAction::SwitchTheme(t) => {
-                let mut s = (st.app_settings)();
-                s.ui.theme = t;
-                s.ui = s.ui.clamped();
-                st.app_settings.set(s);
-                st.persist();
+                st.apply_theme_selection(ThemeSelection::Builtin(t));
+            }
+            PaletteAction::SwitchCustomTheme(id) => {
+                st.apply_theme_selection(ThemeSelection::Custom(id));
+            }
+            PaletteAction::ImportVsCodeTheme => {
+                st.import_vscode_theme_dialog();
             }
             PaletteAction::SelectEnvironment(env_id) => {
                 switch_to_env(st, env_id);

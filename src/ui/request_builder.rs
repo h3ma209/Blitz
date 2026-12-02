@@ -45,6 +45,7 @@ pub fn RequestBuilder(
     on_var_edit: EventHandler<VarEditEvent>,
     #[props(default)] on_save: EventHandler<()>,
     #[props(default)] on_open_code: EventHandler<()>,
+    #[props(default)] on_beautify_error: Option<EventHandler<String>>,
 ) -> Element {
     let default_tab = match draft.protocol {
         RequestProtocol::Http => BuilderTab::Params,
@@ -474,6 +475,7 @@ pub fn RequestBuilder(
                         protocol_log: protocol_log.clone(),
                         sending,
                         vars: Some(vars.clone()),
+                        on_beautify_error,
                     }
                 },
                 BuilderTab::Params => {
@@ -567,7 +569,7 @@ pub fn RequestBuilder(
                                                         r#type: "text",
                                                         readonly: true,
                                                         value: ":{row.key}",
-                                                        style: "color: #ff9800; font-weight: 600; background: transparent;",
+                                                        style: "color: var(--var-env-fg); font-weight: 600; background: transparent;",
                                                     }
                                                 }
                                                 td {
@@ -638,6 +640,7 @@ pub fn RequestBuilder(
                         vars: vars.clone(),
                         data_root: data_root.clone(),
                         on_var_edit,
+                        on_beautify_error,
                         on_change: move |(mode, body, binary_path, urlencoded, formdata, gql_q, gql_v)| {
                             let mut d = live_draft.peek().clone();
                             d.body_mode = mode;
@@ -778,6 +781,21 @@ fn method_class_name(m: HttpMethod) -> &'static str {
     }
 }
 
+fn try_beautify_with_feedback(
+    raw: &str,
+    apply: impl FnOnce(String),
+    on_error: &Option<EventHandler<String>>,
+) {
+    match crate::core::format_json_body(raw) {
+        Ok(pretty) => apply(pretty),
+        Err(err) => {
+            if let Some(cb) = on_error {
+                cb.call(err);
+            }
+        }
+    }
+}
+
 #[component]
 fn ProtocolFields(
     draft: RequestDraft,
@@ -790,6 +808,7 @@ fn ProtocolFields(
     protocol_log: Vec<String>,
     sending: bool,
     #[props(default)] vars: Option<VariableContext>,
+    #[props(default)] on_beautify_error: Option<EventHandler<String>>,
 ) -> Element {
     let mut live_draft = use_signal(|| draft.clone());
     if *live_draft.peek() != draft {
@@ -888,11 +907,15 @@ fn ProtocolFields(
                                         onclick: {
                                             let draft = draft.clone();
                                             move |_| {
-                                                if let Some(pretty) = crate::core::beautify_json_body(&draft.ws_message) {
-                                                    let mut d = draft.clone();
-                                                    d.ws_message = pretty;
-                                                    on_change.call(d);
-                                                }
+                                                try_beautify_with_feedback(
+                                                    &draft.ws_message,
+                                                    |pretty| {
+                                                        let mut d = draft.clone();
+                                                        d.ws_message = pretty;
+                                                        on_change.call(d);
+                                                    },
+                                                    &on_beautify_error,
+                                                );
                                             }
                                         },
                                         super::icons::ActionIcon { name: "format", size: 15 }
@@ -1281,11 +1304,15 @@ fn ProtocolFields(
                                                         onclick: {
                                                             let draft = draft.clone();
                                                             move |_| {
-                                                                if let Some(pretty) = crate::core::beautify_json_body(&draft.ws_message) {
-                                                                    let mut d = draft.clone();
-                                                                    d.ws_message = pretty;
-                                                                    on_change.call(d);
-                                                                }
+                                                                try_beautify_with_feedback(
+                                                                    &draft.ws_message,
+                                                                    |pretty| {
+                                                                        let mut d = draft.clone();
+                                                                        d.ws_message = pretty;
+                                                                        on_change.call(d);
+                                                                    },
+                                                                    &on_beautify_error,
+                                                                );
                                                             }
                                                         },
                                                         super::icons::ActionIcon { name: "format", size: 15 }
@@ -1434,11 +1461,15 @@ fn ProtocolFields(
                                 onclick: {
                                     let draft = draft.clone();
                                     move |_| {
-                                        if let Some(pretty) = crate::core::beautify_json_body(&draft.body) {
-                                            let mut d = draft.clone();
-                                            d.body = pretty;
-                                            on_change.call(d);
-                                        }
+                                        try_beautify_with_feedback(
+                                            &draft.body,
+                                            |pretty| {
+                                                let mut d = draft.clone();
+                                                d.body = pretty;
+                                                on_change.call(d);
+                                            },
+                                            &on_beautify_error,
+                                        );
                                     }
                                 },
                                 super::icons::ActionIcon { name: "format", size: 15 }
@@ -1585,11 +1616,15 @@ fn ProtocolFields(
                                 onclick: {
                                     let draft = draft.clone();
                                     move |_| {
-                                        if let Some(pretty) = crate::core::beautify_json_body(&draft.mcp_tool_args_json) {
-                                            let mut d = draft.clone();
-                                            d.mcp_tool_args_json = pretty;
-                                            on_change.call(d);
-                                        }
+                                        try_beautify_with_feedback(
+                                            &draft.mcp_tool_args_json,
+                                            |pretty| {
+                                                let mut d = draft.clone();
+                                                d.mcp_tool_args_json = pretty;
+                                                on_change.call(d);
+                                            },
+                                            &on_beautify_error,
+                                        );
                                     }
                                 },
                                 super::icons::ActionIcon { name: "format", size: 15 }
@@ -1665,11 +1700,15 @@ fn ProtocolFields(
                                 onclick: {
                                     let draft = draft.clone();
                                     move |_| {
-                                        if let Some(pretty) = crate::core::beautify_json_body(&draft.body) {
-                                            let mut d = draft.clone();
-                                            d.body = pretty;
-                                            on_change.call(d);
-                                        }
+                                        try_beautify_with_feedback(
+                                            &draft.body,
+                                            |pretty| {
+                                                let mut d = draft.clone();
+                                                d.body = pretty;
+                                                on_change.call(d);
+                                            },
+                                            &on_beautify_error,
+                                        );
                                     }
                                 },
                                 super::icons::ActionIcon { name: "format", size: 15 }
@@ -1723,6 +1762,7 @@ fn ProtocolFields(
                         protocol_log: protocol_log.clone(),
                         on_change,
                         on_protocol_action,
+                        on_beautify_error,
                     }
                 },
                 RequestProtocol::GraphqlWs => rsx! {
@@ -1752,11 +1792,15 @@ fn ProtocolFields(
                                 onclick: {
                                     let draft = draft.clone();
                                     move |_| {
-                                        if let Some(pretty) = crate::core::beautify_json_body(&draft.graphql_variables) {
-                                            let mut d = draft.clone();
-                                            d.graphql_variables = pretty;
-                                            on_change.call(d);
-                                        }
+                                        try_beautify_with_feedback(
+                                            &draft.graphql_variables,
+                                            |pretty| {
+                                                let mut d = draft.clone();
+                                                d.graphql_variables = pretty;
+                                                on_change.call(d);
+                                            },
+                                            &on_beautify_error,
+                                        );
                                     }
                                 },
                                 super::icons::ActionIcon { name: "format", size: 15 }
@@ -1937,6 +1981,7 @@ fn SseWorkbench(
     protocol_log: Vec<String>,
     on_change: EventHandler<RequestDraft>,
     on_protocol_action: EventHandler<String>,
+    #[props(default)] on_beautify_error: Option<EventHandler<String>>,
 ) -> Element {
     let mut live_draft = use_signal(|| draft.clone());
     if *live_draft.peek() != draft {
@@ -2063,12 +2108,16 @@ fn SseWorkbench(
                                 onclick: {
                                     let draft = draft.clone();
                                     move |_| {
-                                        if let Some(pretty) = crate::core::beautify_json_body(&draft.body) {
-                                            let mut d = draft.clone();
-                                            d.body_mode = BodyMode::Raw;
-                                            d.body = pretty;
-                                            on_change.call(d);
-                                        }
+                                        try_beautify_with_feedback(
+                                            &draft.body,
+                                            |pretty| {
+                                                let mut d = draft.clone();
+                                                d.body_mode = BodyMode::Raw;
+                                                d.body = pretty;
+                                                on_change.call(d);
+                                            },
+                                            &on_beautify_error,
+                                        );
                                     }
                                 },
                                 "Beautify JSON"
@@ -2906,6 +2955,7 @@ fn BodyEditor(
     vars: VariableContext,
     #[props(default)] data_root: String,
     on_var_edit: EventHandler<VarEditEvent>,
+    #[props(default)] on_beautify_error: Option<EventHandler<String>>,
     on_change: EventHandler<BodyChangePayload>,
 ) -> Element {
     let mut gql_schema = use_signal(|| None::<crate::core::GraphqlSchema>);
@@ -2976,11 +3026,16 @@ fn BodyEditor(
                         title: "Format and indent JSON body",
                         onclick: move |_| {
                             let mut cur = live_body.peek().clone();
-                            if let Some(pretty) = crate::core::beautify_json_body(&cur.1) {
-                                cur.1 = pretty;
-                                live_body.set(cur.clone());
-                                on_change.call(cur);
-                            }
+                            let raw = cur.1.clone();
+                            try_beautify_with_feedback(
+                                &raw,
+                                |pretty| {
+                                    cur.1 = pretty;
+                                    live_body.set(cur.clone());
+                                    on_change.call(cur);
+                                },
+                                &on_beautify_error,
+                            );
                         },
                         super::icons::ActionIcon { name: "format", size: 15 }
                         span { "Beautify JSON" }
@@ -3146,12 +3201,17 @@ fn BodyEditor(
                     r#type: "button",
                     onclick: move |_| {
                         let mut cur = live_body.peek().clone();
-                        if let Some(pretty) = crate::core::beautify_json_body(&cur.6) {
-                            cur.0 = BodyMode::Graphql;
-                            cur.6 = pretty;
-                            live_body.set(cur.clone());
-                            on_change.call(cur);
-                        }
+                        let raw = cur.6.clone();
+                        try_beautify_with_feedback(
+                            &raw,
+                            |pretty| {
+                                cur.0 = BodyMode::Graphql;
+                                cur.6 = pretty;
+                                live_body.set(cur.clone());
+                                on_change.call(cur);
+                            },
+                            &on_beautify_error,
+                        );
                     },
                     span { "Beautify Variables" }
                 }

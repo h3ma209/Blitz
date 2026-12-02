@@ -61,7 +61,7 @@ pub(crate) fn external_collections_mtime_changed(root: &Path) -> bool {
     }
 }
 
-/// Vertical pane drag state — handled on `.workbench`, never as bare `.app-shell` grid children.
+/// Vertical/horizontal pane drag state — handled on `.workbench`, never as bare `.app-shell` grid children.
 #[derive(Clone, Copy, PartialEq)]
 pub enum PaneDrag {
     Request { start_y: f64, start_h: u32 },
@@ -197,6 +197,7 @@ pub struct WorkbenchState {
     pub sidebar_w: Signal<f64>,
     pub pane_drag: Signal<Option<PaneDrag>>,
     pub pane_h: Signal<f64>,
+    pub split_pct: Signal<f64>,
     pub console_h: Signal<f64>,
     pub is_loading: Signal<bool>,
     pub cloud_busy: Signal<bool>,
@@ -225,6 +226,7 @@ impl WorkbenchState {
         let app_settings = use_signal(AppSettings::default);
         let sidebar_w = use_signal(|| app_settings().ui.sidebar_width_px as f64);
         let pane_h = use_signal(|| app_settings().ui.request_pane_height_px as f64);
+        let split_pct = use_signal(|| app_settings().ui.request_split_pct as f64);
         let console_h = use_signal(|| app_settings().ui.console_height_px as f64);
         Self {
             draft: use_signal(RequestDraft::default),
@@ -308,6 +310,7 @@ impl WorkbenchState {
             sidebar_w,
             pane_drag: use_signal(|| None::<PaneDrag>),
             pane_h,
+            split_pct,
             console_h,
             is_loading: use_signal(|| false),
             cloud_busy: use_signal(|| false),
@@ -493,10 +496,6 @@ impl WorkbenchState {
         self.schedule_save(false, false);
     }
 
-    pub fn persist_view_only(&self) {
-        self.schedule_save(false, false);
-    }
-
     pub fn persist_collections_local(&mut self) {
         self.schedule_save(false, true);
     }
@@ -514,6 +513,78 @@ impl WorkbenchState {
         self.show_team.set(false);
         self.show_lint.set(false);
         self.show_whats_new.set(false);
+    }
+
+    /// True if a high-priority confirm/move/git-switch/update modal (`z=2400`) is open.
+    pub fn has_blocking_confirm_modal(&self) -> bool {
+        (self.pending_git_switch)().is_some()
+            || (self.pending_delete)().is_some()
+            || (self.pending_batch_move)().is_some()
+            || (self.pending_close_tab)().is_some()
+            || ((self.show_update_modal)() && (self.available_update)().is_some())
+    }
+
+    /// True if ANY overlay modal (action modal, command palette, or dialog) is active.
+    pub fn has_active_modal(&self) -> bool {
+        self.has_blocking_confirm_modal()
+            || (self.show_palette)()
+            || (self.impex_modal)().is_some()
+            || (self.show_snippets)()
+            || (self.show_col_vars)()
+            || (self.show_cookies)()
+            || (self.show_trash)()
+    }
+
+    /// Close only the highest-priority open overlay modal (matching z-index stacking order).
+    pub fn dismiss_topmost_modal(&mut self) -> bool {
+        if (self.pending_git_switch)().is_some() {
+            self.pending_git_switch.set(None);
+            return true;
+        }
+        if (self.pending_delete)().is_some() {
+            self.pending_delete.set(None);
+            return true;
+        }
+        if (self.pending_batch_move)().is_some() {
+            self.pending_batch_move.set(None);
+            return true;
+        }
+        if (self.pending_close_tab)().is_some() {
+            self.pending_close_tab.set(None);
+            return true;
+        }
+        if (self.show_update_modal)() {
+            if !(self.installing_update)() {
+                self.show_update_modal.set(false);
+            }
+            return true;
+        }
+        if (self.show_palette)() {
+            self.show_palette.set(false);
+            return true;
+        }
+        if (self.impex_modal)().is_some() {
+            self.impex_modal.set(None);
+            return true;
+        }
+        if (self.show_snippets)() {
+            self.show_snippets.set(false);
+            return true;
+        }
+        if (self.show_col_vars)() {
+            self.show_col_vars.set(false);
+            self.persist();
+            return true;
+        }
+        if (self.show_cookies)() {
+            self.show_cookies.set(false);
+            return true;
+        }
+        if (self.show_trash)() {
+            self.show_trash.set(false);
+            return true;
+        }
+        false
     }
 
     /// Update only cloud status/branch metadata on live `app_settings` without overwriting
@@ -537,6 +608,84 @@ impl WorkbenchState {
             live.cloud_sync.record_recent_repo();
         }
         self.app_settings.set(live);
+    }
+
+    /// Apply a built-in or imported custom theme and persist appearance preferences.
+    pub fn apply_theme_selection(&self, sel: crate::core::ThemeSelection) {
+        let mut s = (self.app_settings)();
+        match sel {
+            crate::core::ThemeSelection::Builtin(t) => {
+                s.ui.theme = t;
+                s.ui.active_custom_theme_id = None;
+            }
+            crate::core::ThemeSelection::Custom(id) => {
+                if s.ui.custom_themes.iter().any(|c| c.id == id) {
+                    s.ui.active_custom_theme_id = Some(id);
+                }
+            }
+        }
+        s.ui = s.ui.clamped();
+        let mut sig = self.app_settings;
+        sig.set(s);
+        let mut st = *self;
+        st.persist_view_now();
+    }
+
+    /// Delete an imported custom theme by ID and persist view settings immediately.
+    pub fn remove_custom_theme_by_id(&self, id: &str) {
+        let mut s = (self.app_settings)();
+        let removed_name = s
+            .ui
+            .custom_themes
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.name.clone());
+        if s.ui.remove_custom_theme(id) {
+            s.ui = s.ui.clamped();
+            let mut sig = self.app_settings;
+            sig.set(s);
+            let mut st = *self;
+            st.persist_view_now();
+            if let Some(name) = removed_name {
+                let mut msg = self.status_msg;
+                msg.set(format!("removed theme '{name}'"));
+            }
+        }
+    }
+
+    /// Open native VS Code theme picker, import selected files, activate latest valid theme, and persist immediately.
+    pub fn import_vscode_theme_dialog(&self) {
+        let mut st = *self;
+        spawn(async move {
+            let Some((imported, errors)) = crate::ui::theme_selector::pick_vscode_theme_files()
+            else {
+                return;
+            };
+            let mut added_names = Vec::with_capacity(imported.len());
+            if !imported.is_empty() {
+                let mut s = (st.app_settings)();
+                for ct in imported {
+                    added_names.push(ct.name.clone());
+                    s.ui.upsert_custom_theme(ct);
+                }
+                s.ui = s.ui.clamped();
+                let mut sig = st.app_settings;
+                sig.set(s);
+                st.persist_view_now();
+            }
+            let summary = match (added_names.len(), errors.len()) {
+                (0, 0) => "no VS Code themes imported".to_string(),
+                (0, _) => format!("theme import failed: {}", errors.join("; ")),
+                (1, 0) => format!("imported VS Code theme '{}'", added_names[0]),
+                (n, 0) => format!("imported {n} VS Code themes (active: '{}')", added_names[n - 1]),
+                (n, e) => format!(
+                    "imported {n} theme(s); {e} failed ({})",
+                    errors.join("; ")
+                ),
+            };
+            let mut msg = st.status_msg;
+            msg.set(summary);
+        });
     }
 
     /// Completely wipe all collections, open tabs, active draft, responses, environments,
@@ -798,6 +947,17 @@ impl WorkbenchState {
         self.vars.set(v);
         self.persist();
         summary
+    }
+
+    /// Immediately flush view/settings state to disk without rewriting multi-MB collections.
+    pub fn persist_view_now(&mut self) {
+        {
+            let mut pending = SAVE_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            pending.gen = pending.gen.wrapping_add(1);
+            pending.cloud = false;
+            pending.collections_dirty = false;
+        }
+        self.write_snapshot(false, false);
     }
 
     /// Immediately flush collections + view state to disk, cancelling any pending debounce timer.
@@ -1158,25 +1318,27 @@ impl WorkbenchState {
         self.status_msg.set(format!("storage: {}", root.display()));
     }
 
-    pub fn reload_storage_root(&mut self, root: &str) {
+    pub fn reload_storage_root(&mut self, root: &str, saved_settings: Option<AppSettings>) {
         let Ok(store) = JsonStore::open_path(root) else {
             self.status_msg.set(format!("invalid storage path: {root}"));
             return;
         };
+        let target_has_snapshot = store.root().join("snapshot.json").is_file();
         let keep_settings = (self.show_settings)();
         let keep_settings_tab = (self.settings_tab_open)();
-        let prev_bookmarks = (self.app_settings)().storage_roots;
+        let prev_settings = saved_settings.unwrap_or_else(|| (self.app_settings)());
+        let root_str = store.root().display().to_string();
         match store.load() {
-            Ok(snap) => {
+            Ok(mut snap) => {
+                snap.settings = prev_settings.merge_for_workspace_switch(
+                    target_has_snapshot,
+                    snap.settings,
+                    &root_str,
+                );
                 self.apply_snapshot(snap, store.root());
-                let mut merged = (self.app_settings)();
-                merged.storage_root = store.root().display().to_string();
-                for path in prev_bookmarks {
-                    if !merged.storage_roots.iter().any(|p| p == &path) {
-                        merged.storage_roots.push(path);
-                    }
+                if !target_has_snapshot {
+                    self.persist_now();
                 }
-                self.app_settings.set(merged);
                 if keep_settings {
                     self.show_settings.set(true);
                 }

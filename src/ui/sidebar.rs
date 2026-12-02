@@ -2096,29 +2096,29 @@ fn method_class(m: HttpMethod) -> &'static str {
 
 fn type_guide_color(kind: &TreeRowKind) -> &'static str {
     match kind {
-        TreeRowKind::Collection => "rgba(29, 185, 84, 0.45)",
-        TreeRowKind::Folder => "rgba(245, 158, 11, 0.45)",
+        TreeRowKind::Collection => "color-mix(in srgb, var(--accent) 45%, transparent)",
+        TreeRowKind::Folder => "color-mix(in srgb, var(--warn) 45%, transparent)",
         TreeRowKind::Request { method, protocol } => {
             if *protocol != RequestProtocol::Http {
                 match protocol {
-                    RequestProtocol::WebSocket => "rgba(192, 132, 252, 0.5)",
-                    RequestProtocol::Grpc => "rgba(251, 146, 60, 0.5)",
-                    RequestProtocol::Mqtt => "rgba(45, 212, 191, 0.5)",
-                    RequestProtocol::Mcp => "rgba(247, 183, 49, 0.5)",
-                    RequestProtocol::Sse => "rgba(56, 189, 248, 0.5)",
-                    RequestProtocol::GraphqlWs => "rgba(232, 121, 249, 0.5)",
-                    RequestProtocol::SocketIo => "rgba(52, 211, 153, 0.5)",
-                    RequestProtocol::Http => "rgba(59, 130, 246, 0.5)",
+                    RequestProtocol::WebSocket => "color-mix(in srgb, var(--proto-ws) 50%, transparent)",
+                    RequestProtocol::Grpc => "color-mix(in srgb, var(--proto-grpc) 50%, transparent)",
+                    RequestProtocol::Mqtt => "color-mix(in srgb, var(--proto-mqtt) 50%, transparent)",
+                    RequestProtocol::Mcp => "color-mix(in srgb, var(--proto-mcp) 50%, transparent)",
+                    RequestProtocol::Sse => "color-mix(in srgb, var(--proto-sse) 50%, transparent)",
+                    RequestProtocol::GraphqlWs => "color-mix(in srgb, var(--proto-graphql-ws) 50%, transparent)",
+                    RequestProtocol::SocketIo => "color-mix(in srgb, var(--proto-socketio) 50%, transparent)",
+                    RequestProtocol::Http => "color-mix(in srgb, var(--method-get) 50%, transparent)",
                 }
             } else {
                 match method {
-                    HttpMethod::Get => "rgba(59, 130, 246, 0.5)",
-                    HttpMethod::Post => "rgba(16, 185, 129, 0.5)",
-                    HttpMethod::Put => "rgba(245, 158, 11, 0.5)",
-                    HttpMethod::Patch => "rgba(139, 92, 246, 0.5)",
-                    HttpMethod::Delete => "rgba(239, 68, 68, 0.5)",
-                    HttpMethod::Head => "rgba(6, 182, 212, 0.5)",
-                    HttpMethod::Options => "rgba(236, 72, 153, 0.5)",
+                    HttpMethod::Get => "color-mix(in srgb, var(--method-get) 50%, transparent)",
+                    HttpMethod::Post => "color-mix(in srgb, var(--method-post) 50%, transparent)",
+                    HttpMethod::Put => "color-mix(in srgb, var(--method-put) 50%, transparent)",
+                    HttpMethod::Patch => "color-mix(in srgb, var(--method-patch) 50%, transparent)",
+                    HttpMethod::Delete => "color-mix(in srgb, var(--method-delete) 50%, transparent)",
+                    HttpMethod::Head => "color-mix(in srgb, var(--method-head) 50%, transparent)",
+                    HttpMethod::Options => "color-mix(in srgb, var(--method-options) 50%, transparent)",
                 }
             }
         }
@@ -2127,9 +2127,9 @@ fn type_guide_color(kind: &TreeRowKind) -> &'static str {
 
 fn ancestor_guide_color(level: usize) -> &'static str {
     if level == 0 {
-        "rgba(29, 185, 84, 0.24)"
+        "color-mix(in srgb, var(--accent) 26%, transparent)"
     } else {
-        "rgba(245, 158, 11, 0.24)"
+        "color-mix(in srgb, var(--warn) 26%, transparent)"
     }
 }
 

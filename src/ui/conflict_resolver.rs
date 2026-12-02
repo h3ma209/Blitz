@@ -155,7 +155,7 @@ pub fn ConflictResolver(
 
             // File selection tabs / strip
             if files_len > 1 {
-                div { class: "conflict-file-tabs", style: "display: flex; gap: 4px; padding: 6px 16px; background: rgba(0,0,0,0.2); border-bottom: var(--glass-border); overflow-x: auto;",
+                div { class: "conflict-file-tabs", style: "display: flex; gap: 4px; padding: 6px 16px; background: var(--bg-inset); border-bottom: var(--glass-border); overflow-x: auto;",
                     for (i, file) in conflict.files.iter().enumerate() {
                         {
                             let is_active = i == clamped_idx;
@@ -270,8 +270,8 @@ pub fn ConflictResolver(
                     rsx! {
                         div { style: "flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-surface);",
                             div { style: "padding: 6px 16px; display: flex; gap: 12px; align-items: center; border-bottom: var(--glass-border); font-size: 11px;",
-                                span { style: "color: #1ed760; font-weight: 700;", "+{stats.added} local" }
-                                span { style: "color: #60a5fa; font-weight: 700;", "-{stats.removed} remote" }
+                                span { style: "color: var(--ok); font-weight: 700;", "+{stats.added} local" }
+                                span { style: "color: var(--info); font-weight: 700;", "-{stats.removed} remote" }
                                 span { class: "hint", "{stats.unchanged} unchanged" }
                             }
                             div { style: "flex: 1; overflow: auto; padding: 8px 0; font-family: var(--mono); font-size: 12px; line-height: 1.5;",
@@ -281,8 +281,8 @@ pub fn ConflictResolver(
                                     for (li, dl) in diff_lines.into_iter().enumerate() {
                                         {
                                             let (prefix, bg, fg, text) = match dl {
-                                                DiffLine::Add(s) => ("+", "rgba(30, 215, 96, 0.14)", "#4ade80", s),
-                                                DiffLine::Del(s) => ("-", "rgba(59, 130, 246, 0.14)", "#60a5fa", s),
+                                                DiffLine::Add(s) => ("+", "var(--diff-add-bg)", "var(--diff-add-fg)", s),
+                                                DiffLine::Del(s) => ("-", "var(--info-soft)", "var(--info)", s),
                                                 DiffLine::Same(s) => (" ", "transparent", "var(--text-primary)", s),
                                             };
                                             rsx! {
@@ -305,7 +305,7 @@ pub fn ConflictResolver(
                 div { style: "flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-color); overflow: hidden;",
                     // Local Column
                     div { style: "display: flex; flex-direction: column; background: var(--bg-surface); height: 100%; overflow: hidden;",
-                        div { style: "padding: 8px 16px; background: rgba(30, 215, 96, 0.08); border-bottom: var(--glass-border); font-size: 12px; font-weight: 700; color: #1ed760; display: flex; justify-content: space-between;",
+                        div { style: "padding: 8px 16px; background: var(--ok-soft); border-bottom: var(--glass-border); font-size: 12px; font-weight: 700; color: var(--ok); display: flex; justify-content: space-between;",
                             span { "Your Local Changes" }
                             span { class: "hint", "{ours.lines().count()} lines" }
                         }
@@ -321,7 +321,7 @@ pub fn ConflictResolver(
 
                     // Remote Column
                     div { style: "display: flex; flex-direction: column; background: var(--bg-surface); height: 100%; overflow: hidden;",
-                        div { style: "padding: 8px 16px; background: rgba(59, 130, 246, 0.08); border-bottom: var(--glass-border); font-size: 12px; font-weight: 700; color: #60a5fa; display: flex; justify-content: space-between;",
+                        div { style: "padding: 8px 16px; background: var(--info-soft); border-bottom: var(--glass-border); font-size: 12px; font-weight: 700; color: var(--info); display: flex; justify-content: space-between;",
                             span { "Incoming Team (Remote)" }
                             span { class: "hint", "{theirs.lines().count()} lines" }
                         }

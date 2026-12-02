@@ -66,17 +66,23 @@ fn mask_template_variables(text: &str) -> String {
     out
 }
 
-/// Beautify JSON with 2-space indentation while preserving Blitz template variables and comments.
-pub fn beautify_json_body(raw: &str) -> Option<String> {
+/// Beautify JSON with 2-space indentation while preserving Blitz template variables and comments,
+/// returning a human-readable reason when empty or invalid.
+pub fn format_json_body(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return None;
+        return Err("Nothing to format — JSON input is empty".into());
     }
-    if lint_json_body(trimmed).is_err() {
-        return None;
+    if let Err((line, col, msg)) = lint_json_body(trimmed) {
+        return Err(format!("Cannot format invalid JSON (Ln {line}, Col {col}): {msg}"));
     }
-    let tokens = tokenize(trimmed)?;
-    Some(format_tokens(&tokens))
+    let tokens = tokenize(trimmed).ok_or_else(|| "Unable to tokenize JSON input".to_string())?;
+    Ok(format_tokens(&tokens))
+}
+
+/// Beautify JSON with 2-space indentation while preserving Blitz template variables and comments.
+pub fn beautify_json_body(raw: &str) -> Option<String> {
+    format_json_body(raw).ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,5 +601,18 @@ mod tests {
             formatted,
             "// Array test\n[\n  // First item\n  {\n    \"a\": {}\n  },\n  // Second item\n  [\n    1,\n    2\n  ], // inline comment\n  []\n]"
         );
+    }
+
+    #[test]
+    fn test_format_json_body_reports_empty_and_invalid_errors() {
+        let empty_err = format_json_body("   \n\t ").unwrap_err();
+        assert!(empty_err.to_lowercase().contains("empty"));
+
+        let invalid_err = format_json_body("{\"a\": }").unwrap_err();
+        assert!(invalid_err.contains("Ln 1"));
+        assert!(invalid_err.contains("Col"));
+
+        let valid = format_json_body("{\"ok\":true}").unwrap();
+        assert_eq!(valid, "{\n  \"ok\": true\n}");
     }
 }

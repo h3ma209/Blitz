@@ -1,0 +1,224 @@
+/* ⚡ Blitz — Base Color Palette & Semantic Tokens (:root)
+   All theme-overridable color variables live here; themes override them in themes.css. */
+
+:root {
+  color-scheme: dark;
+  /* —— Spotify stage (One Dark Pro–calibrated matte charcoal & smooth Spotify green) —— */
+  --spot-green: #26c260;
+  --spot-green-bright: #43d97b;
+  --spot-green-dim: #1ca04d;
+  --spot-black: #202223;
+  --spot-void: #1e2021;
+  --spot-elevated: #26282a;
+  --spot-highlight: #2e3134;
+  --spot-muted: #abb3ae;
+  --spot-faint: #818a85;
+
+  --white: #e6e9e7;
+  --black: #111314;
+  --ink: #e6e9e7;
+  --paper: rgba(38, 40, 42, 0.90);
+  --paper-solid: #26282a;
+  --paper-dim: #202223;
+  --paper-mute: #2e3134;
+  --hairline: rgba(205, 214, 208, 0.08);
+  --rule: rgba(205, 214, 208, 0.14);
+  --line: rgba(205, 214, 208, 0.14);
+  --line-strong: rgba(205, 214, 208, 0.25);
+  --gray-1: #202223;
+  --gray-2: #2e3134;
+  --gray-3: #3d4245;
+  --gray-4: #68706b;
+  --gray-5: #abb3ae;
+  --gray-6: #dde2df;
+
+  /* Surface hierarchy — 4 distinct depth layers */
+  --surface-base: #1e2021;       /* Base app canvas */
+  --surface-panel: #202223;      /* Sidebars, headers, bottom docks */
+  --surface-editor: #26282a;     /* Editors, URL stage, response stage */
+  --surface-raised: #2e3134;     /* Raised cards, active tabs, modals */
+  --surface-border: rgba(205, 214, 208, 0.14);
+
+  --bg: var(--surface-base);
+  --bg-panel: var(--surface-panel);
+  --bg-elevated: var(--surface-raised);
+  --bg-input: #1b1d1e;
+  --bg-hover: rgba(205, 214, 208, 0.08);
+  --bg-active: rgba(38, 194, 96, 0.17);
+  --border: var(--surface-border);
+  --border-strong: rgba(205, 214, 208, 0.25);
+  --text: var(--white);
+  --text-bright: var(--text);
+  --text-muted: #abb3ae;
+  --text-faint: #818a85;
+  --accent: var(--spot-green);
+  --accent-dim: var(--spot-green-dim);
+  --accent-soft: rgba(38, 194, 96, 0.15);
+  --accent-ink: #09170e;
+
+  /* Compatibility aliases so panels / widgets always resolve crisp theme tokens */
+  --bg-primary: var(--bg);
+  --bg-secondary: var(--bg-panel);
+  --bg-surface-elevated: var(--bg-elevated);
+  --border-color: var(--border);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --text-primary: var(--text);
+  --text-secondary: var(--text-muted);
+  --text-dim: var(--text-muted);
+  --primary: var(--accent);
+  --bg-surface: var(--bg-panel);
+  --bg-card: var(--surface-editor);
+  --card-bg: var(--surface-editor);
+  --bg-alt: var(--surface-panel);
+  --surface-2: var(--surface-raised);
+  --panel-bg: var(--bg-panel);
+  --panel-header-bg: var(--surface-editor);
+  --hover-bg: var(--bg-hover);
+  --text-base: var(--text);
+  --accent-fg: var(--accent-ink);
+  --accent-border: color-mix(in srgb, var(--accent) 35%, transparent);
+  --accent-orange: #f97316;
+  --hairline-strong: var(--border-strong);
+  --font-mono: var(--mono);
+  --font-sans: var(--font);
+  --fs-xl: var(--fs-heading);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.48);
+
+  /* Body canvas defaults (overridden per theme in themes.css) */
+  --body-bg: var(--spot-void);
+  --body-bg-image:
+    radial-gradient(ellipse 70% 42% at 14% -12%, rgba(38, 194, 96, 0.06), transparent 58%),
+    linear-gradient(180deg, #202223 0%, #1b1d1e 100%);
+
+  /* Glass */
+  --glass-bg: rgba(32, 34, 35, 0.94);
+  --glass-bg-strong: rgba(30, 32, 33, 0.98);
+  --glass-blur: none;
+  --glass-border: 1px solid rgba(205, 214, 208, 0.15);
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  /* Semantic — status (pastel-balanced like One Dark Pro) */
+  --ok: #46c97a;
+  --ok-soft: rgba(70, 201, 122, 0.15);
+  --err: #e6737b;
+  --err-soft: rgba(230, 115, 123, 0.15);
+  --warn: #e6b966;
+  --warn-soft: rgba(230, 185, 102, 0.15);
+  --info: #6ab0f3;
+  --info-soft: rgba(106, 176, 243, 0.15);
+
+  /* Response code classes */
+  --status-2xx: #46c97a;
+  --status-2xx-soft: rgba(70, 201, 122, 0.15);
+  --status-3xx: #6ab0f3;
+  --status-3xx-soft: rgba(106, 176, 243, 0.15);
+  --status-4xx: #e6b966;
+  --status-4xx-soft: rgba(230, 185, 102, 0.15);
+  --status-5xx: #e6737b;
+  --status-5xx-soft: rgba(230, 115, 123, 0.15);
+
+  /* Semantic — HTTP methods */
+  --method-get: #6ab0f3;          /* Soft sky blue */
+  --method-get-soft: rgba(106, 176, 243, 0.15);
+  --method-post: #46c97a;         /* Soft emerald green */
+  --method-post-soft: rgba(70, 201, 122, 0.15);
+  --method-put: #e6b966;          /* Soft warm amber */
+  --method-put-soft: rgba(230, 185, 102, 0.15);
+  --method-patch: #b88ef2;        /* Pastel violet */
+  --method-patch-soft: rgba(184, 142, 242, 0.15);
+  --method-delete: #e6737b;       /* Soft coral crimson */
+  --method-delete-soft: rgba(230, 115, 123, 0.15);
+  --method-head: #54c4d3;         /* Calm cyan */
+  --method-head-soft: rgba(84, 196, 211, 0.15);
+  --method-options: #e082b4;      /* Soft rose pink */
+  --method-options-soft: rgba(224, 130, 180, 0.15);
+
+  /* Semantic — protocols */
+  --proto-http: #4ea1ff;
+  --proto-ws: #c084fc;
+  --proto-grpc: #fb923c;
+  --proto-mqtt: #2dd4bf;
+  --proto-mcp: #f7b731;
+  --proto-sse: #38bdf8;
+  --proto-graphql-ws: #e879f9;
+  --proto-socketio: #34d399;
+
+
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.48), var(--glass-shine);
+  --focus-ring: rgba(38, 194, 96, 0.42);
+  /* Syntax highlighting tokens — smooth balanced contrast on #26282a */
+  --syn-key: #7db8f0;              /* Soft blue for keys */
+  --syn-str: #7bd495;              /* Soft emerald green for strings */
+  --syn-num: #e6a870;              /* Warm peach amber for numbers */
+  --syn-bool: #c59bf0;             /* Pastel violet for booleans */
+  --syn-null: #8e9892;             /* Muted neutral slate for null */
+  --syn-punct: #96a09a;            /* Clear soft punctuation */
+
+  /* —— Semantic surface / border / control tokens (theme-aware) —— */
+  --bg-subtle: rgba(255, 255, 255, 0.03);
+  --bg-subtle-2: rgba(255, 255, 255, 0.05);
+  --bg-subtle-3: rgba(255, 255, 255, 0.08);
+  --bg-subtle-4: rgba(255, 255, 255, 0.12);
+  --bg-inset: rgba(0, 0, 0, 0.24);
+  --bg-inset-strong: rgba(0, 0, 0, 0.36);
+  --bg-overlay: rgba(18, 20, 29, 0.90);
+  --surface-floating: var(--glass-bg-strong);
+  --on-solid: #ffffff;
+  --border-muted: rgba(255, 255, 255, 0.10);
+  --border-hover: rgba(255, 255, 255, 0.16);
+  --neutral-soft: rgba(148, 163, 184, 0.15);
+  --neutral-border: rgba(148, 163, 184, 0.30);
+  --control-bg: rgba(255, 255, 255, 0.14);
+  --control-bg-hover: rgba(255, 255, 255, 0.22);
+  --control-thumb: #ffffff;
+  --control-thumb-checked: var(--accent-ink);
+  --control-track: rgba(255, 255, 255, 0.10);
+  --control-track-hover: rgba(255, 255, 255, 0.16);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.18);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.40);
+  --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+  --accent-bright: var(--spot-green-bright);
+  --accent-glow: color-mix(in srgb, var(--accent) 38%, transparent);
+  --ok-border: color-mix(in srgb, var(--ok) 30%, transparent);
+  --err-border: color-mix(in srgb, var(--err) 30%, transparent);
+  --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
+  --info-border: color-mix(in srgb, var(--info) 30%, transparent);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+
+  /* —— Variable pill & diff & highlight tokens —— */
+  --var-env-fg: #fb923c;
+  --var-env-bg: rgba(251, 146, 60, 0.18);
+  --var-env-ring: rgba(251, 146, 60, 0.35);
+  --var-path-fg: #38bdf8;
+  --var-path-bg: rgba(56, 189, 248, 0.18);
+  --var-path-ring: rgba(56, 189, 248, 0.35);
+  --var-err-fg: var(--err);
+  --var-err-bg: var(--err-soft);
+  --var-err-ring: color-mix(in srgb, var(--err) 45%, transparent);
+
+  --diff-add-bg: var(--ok-soft);
+  --diff-add-fg: #a7f3d0;
+  --diff-add-gutter: var(--ok);
+  --diff-del-bg: var(--err-soft);
+  --diff-del-fg: #fecaca;
+  --diff-del-gutter: var(--err);
+  --diff-hunk-bg: var(--info-soft);
+  --diff-hunk-fg: var(--info);
+  --diff-ctx-fg: var(--text-muted);
+
+  --match-bg: rgba(250, 204, 21, 0.34);
+  --match-fg: #ffffff;
+
+  /* —— JS syntax tokens —— */
+  --js-keyword: #c678dd;
+  --js-string: #98c379;
+  --js-number: #d19a66;
+  --js-comment: var(--text-faint);
+  --js-builtin: var(--accent-bright);
+  --js-pm: var(--accent-bright);
+  --tab-group-color: var(--accent);
+}

@@ -6,7 +6,7 @@ use crate::core::{
     import_auto_bundle, import_bruno_dir, import_environment_texts,
     interceptor_limits_blurb, open_browser_url, push_history, routes_from_collections,
     start_capture_proxy, start_mock, upsert_environments, HistoryEntry,
-    HttpMethod, ImportBundle, RequestDraft, UiSettings, UiTheme, default_zoom_percent,
+    HttpMethod, ImportBundle, RequestDraft, ThemeSelection, UiSettings, default_zoom_percent,
     HISTORY_MAX,
 };
 use crate::ui::env_selector::EnvSelector;
@@ -66,7 +66,8 @@ pub fn TopBar(st: WorkbenchState) -> Element {
     };
 
     rsx! {
-        header { class: "{top_bar_class}",
+        header {
+            class: "{top_bar_class}",
             span {
                 class: "brand",
                 title: "Blitz · ⌘↵ Send/Cancel · ⌘S Save · ⌘T New · ⌘K Palette · ⌘+/- Zoom",
@@ -952,7 +953,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                         rsx! {
                             button {
                                 class: "cloud-branch-chip",
-                                style: "cursor: pointer; border: 1px solid rgba(56, 189, 248, 0.35);",
+                                style: "cursor: pointer; border: 1px solid var(--info-border);",
                                 title: "Active Git repo: {target_desc}{branch} — click for Team Activity",
                                 onclick: move |_| open_team_activity(st, false),
                                 crate::ui::icons::ActionIcon { name: "branch", size: 13 }
@@ -1022,12 +1023,16 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                 div { class: "top-nav-cluster",
                     ThemeSelector {
                         theme: app_settings().ui.theme,
-                        on_change: move |t: UiTheme| {
-                            let mut s = app_settings();
-                            s.ui.theme = t;
-                            s.ui = s.ui.clamped();
-                            app_settings.set(s);
-                            st.persist_view_only();
+                        custom_themes: app_settings().ui.custom_themes,
+                        active_custom_theme_id: app_settings().ui.active_custom_theme_id,
+                        on_change: move |sel: ThemeSelection| {
+                            st.apply_theme_selection(sel);
+                        },
+                        on_import_vscode: move |_| {
+                            st.import_vscode_theme_dialog();
+                        },
+                        on_delete_custom: move |id: String| {
+                            st.remove_custom_theme_by_id(&id);
                         },
                     }
                 if let Some(upd) = available_update() {

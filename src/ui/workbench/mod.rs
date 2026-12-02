@@ -304,6 +304,30 @@ pub fn Workbench() -> Element {
         }
     });
 
+    // Auto-close floating dropdown menus & toggle DOM `.inert` ONLY when a priority modal opens.
+    // (Setting `inert` via JS property removes the HTML attribute cleanly when false, avoiding `inert="false"`.)
+    use_effect(move || {
+        let modal_active = st.has_active_modal();
+        if modal_active {
+            file_menu_open.set(false);
+            tools_menu_open.set(false);
+            view_menu_open.set(false);
+            cloud_menu_open.set(false);
+            show_tab_menu.set(false);
+            tab_ctx_menu.set(None);
+        }
+        let flag = if modal_active { "true" } else { "false" };
+        spawn(async move {
+            let script = format!(
+                r#"
+                document.querySelectorAll('.app-shell > .top-bar, .app-shell > .sidebar-slot, .app-shell > .workbench')
+                    .forEach((el) => {{ el.inert = {flag}; }});
+                "#
+            );
+            let _ = document::eval(&script).await;
+        });
+    });
+
     use_effect(move || {
         let zoom_pct = app_settings().ui.zoom_percent;
         let factor = (zoom_pct as f64) / 100.0;
@@ -351,6 +375,7 @@ pub fn Workbench() -> Element {
                         }}
 
                         if (!isMeta) return;
+                        if (document.querySelector('.app-shell.modal-open, .modal-backdrop')) return;
 
                         if (e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P') {{
                             const cur = document.activeElement;
@@ -1856,8 +1881,9 @@ pub fn Workbench() -> Element {
     } else {
         ui.sidebar_width_px as f64
     };
+    let custom_theme_css = ui.custom_theme_inline_css();
     let shell_style = format!(
-        "--fs-base: {}px; --fs-body: {}px; --fs-input: {}px; --fs-editor: {}px; --fs-response: {}px; --sidebar-w: {}px; --editor-tab-size: {}; --bar-h: {}px;",
+        "--fs-base: {}px; --fs-body: {}px; --fs-input: {}px; --fs-editor: {}px; --fs-response: {}px; --sidebar-w: {}px; --editor-tab-size: {}; --bar-h: {}px; {custom_theme_css}",
         ui.ui_font_size_px,
         ui.ui_font_size_px,
         ui.input_font_size_px,
@@ -1879,10 +1905,14 @@ pub fn Workbench() -> Element {
         live_console_h
     );
     let appearance_tokens = ui.shell_class_tokens();
+    let has_modal = st.has_active_modal();
     let is_resizing_sidebar = sidebar_drag().is_some();
     let is_resizing_pane = pane_drag().is_some();
     let shell_class = {
         let mut classes = vec!["app-shell", &appearance_tokens];
+        if has_modal {
+            classes.push("modal-open");
+        }
         if is_resizing_sidebar {
             classes.push("sidebar-resizing");
         }
@@ -1896,10 +1926,7 @@ pub fn Workbench() -> Element {
         if show_settings() {
             classes.push("workbench-settings");
         }
-        if matches!(
-            pane_drag(),
-            Some(PaneDrag::Request { .. } | PaneDrag::Console { .. })
-        ) {
+        if is_resizing_pane {
             classes.push("pane-resizing-v");
         }
         classes.join(" ")
@@ -1995,15 +2022,16 @@ pub fn Workbench() -> Element {
                 let root_changed =
                     std::path::Path::new(&target_root) != std::path::Path::new(&cur_root);
                 if root_changed {
-                    // Remember chosen workspace & bookmarks in the default store so restart opens it.
+                    // Remember chosen workspace, UI preferences, & bookmarks in the default store so restart opens it.
                     if let Ok(def_store) = JsonStore::open_default() {
                         if let Ok(mut def_snap) = def_store.load() {
+                            def_snap.settings.ui = s.ui.clone();
                             def_snap.settings.storage_root = target_root.clone();
                             def_snap.settings.storage_roots = s.storage_roots.clone();
                             let _ = def_store.save(&def_snap);
                         }
                     }
-                    st.reload_storage_root(&target_root);
+                    st.reload_storage_root(&target_root, Some(s.clone()));
                 } else if repo_switched {
                     let prev_app = app_settings();
                     let _ = prev_app;
@@ -2013,7 +2041,7 @@ pub fn Workbench() -> Element {
                     app_settings.set(restored);
                     cloud::request_git_switch(st, s);
                 } else {
-                    st.persist();
+                    st.persist_now();
                     status_msg.set("settings saved".into());
                 }
             }
@@ -2075,7 +2103,7 @@ pub fn Workbench() -> Element {
                     s.ui.request_pane_height_px = pane_h() as u32;
                     s.ui.console_height_px = console_h() as u32;
                     app_settings.set(s);
-                    st.persist();
+                    st.persist_view_now();
                 }
             },
             onmouseleave: move |_| {
@@ -2095,13 +2123,36 @@ pub fn Workbench() -> Element {
                     s.ui.request_pane_height_px = pane_h() as u32;
                     s.ui.console_height_px = console_h() as u32;
                     app_settings.set(s);
-                    st.persist();
+                    st.persist_view_now();
                 }
             },
             onkeydown: move |evt| {
+                let mut st = st;
                 let meta = evt.modifiers().meta() || evt.modifiers().ctrl();
                 let shift = evt.modifiers().shift();
                 let alt = evt.modifiers().alt();
+
+                // When any modal is open, modals own priority #1: block all background shortcuts.
+                if st.has_active_modal() {
+                    if evt.key() == Key::Escape {
+                        if st.dismiss_topmost_modal() {
+                            evt.prevent_default();
+                            evt.stop_propagation();
+                        }
+                    } else if meta
+                        && ((shift
+                            && matches!(evt.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("p")))
+                            || (!shift
+                                && matches!(evt.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("k"))))
+                        && (st.show_palette)()
+                        && !st.has_blocking_confirm_modal()
+                    {
+                        evt.prevent_default();
+                        show_palette.set(false);
+                    }
+                    return;
+                }
+
                 match evt.key() {
                     Key::Enter if meta => {
                         evt.prevent_default();
@@ -2371,7 +2422,8 @@ pub fn Workbench() -> Element {
 
             TopBar { st }
 
-            div { class: "sidebar-slot",
+            div {
+                class: "sidebar-slot",
                 Sidebar {
                     key: "{fold_epoch()}",
                     collections: collections,
@@ -3624,6 +3676,12 @@ pub fn Workbench() -> Element {
                                             },
                                             on_send: move |_| do_send(()),
                                             on_open_code: move |_| show_snippets.set(true),
+                                            on_beautify_error: Some(EventHandler::new(move |err: String| {
+                                                let st = st;
+                                                st.notify(err.clone(), ToastLevel::Warn);
+                                                let mut msg = status_msg;
+                                                msg.set(err);
+                                            })),
                                             on_var_edit: move |evt: RequestVarEditEvent| {
                                                 let mut st = st;
                                                 match evt {

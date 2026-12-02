@@ -40,6 +40,7 @@ pub mod scripts;
 pub mod settings;
 pub mod variables;
 pub mod vault;
+pub mod vscode_theme;
 pub mod whats_new;
 pub mod updater;
 
@@ -90,7 +91,7 @@ pub use impex::{
     import_collection_v21, import_curl, import_har, import_openapi3, import_request_item,
     limitations_blurb, upsert_collection, ImpexError, UpsertCollectionResult,
 };
-pub use json_lint::{beautify_json_body, lint_json_body};
+pub use json_lint::{beautify_json_body, format_json_body, lint_json_body};
 pub use json_query::{query_json, root_keys, scalar_or_compact_json};
 pub use impex::reconcile_openapi3_collection;
 pub use import_formats::{import_auto_bundle, import_bruno_dir, ImportBundle};
@@ -137,8 +138,9 @@ pub use cloud_sync::{
 pub use settings::{
     default_zoom_percent, AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings,
     DefaultResponseTab, ProxyMode, ProxySettings, RecentGitRepo, RequestSettings, ThemeGroup,
-    UiDensity, UiSettings, UiTheme, WorkbenchLayout, DEFAULT_CLOUD_REMOTE,
+    ThemeSelection, UiDensity, UiSettings, UiTheme, WorkbenchLayout, DEFAULT_CLOUD_REMOTE,
 };
+pub use vscode_theme::{parse_vscode_theme_file, parse_vscode_theme_str, CustomTheme};
 pub use variables::{
     apply_collection_map, apply_collection_var_edit, apply_env_var_edit, apply_environment_map,
     apply_var_insert, find_var_at, iter_var_spans, replace_var_token,

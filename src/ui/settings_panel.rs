@@ -52,6 +52,9 @@ pub fn SettingsPanel(
     let mut wrap_editor = use_signal(|| s_now.ui.wrap_editor_text);
     let mut tab_size = use_signal(|| s_now.ui.tab_size);
     let mut theme = use_signal(|| s_now.ui.theme);
+    let mut custom_themes = use_signal(|| s_now.ui.custom_themes.clone());
+    let mut active_custom_id = use_signal(|| s_now.ui.active_custom_theme_id.clone());
+    let mut theme_import_note = use_signal(|| None::<String>);
     let mut accent = use_signal(|| s_now.ui.accent_intensity);
     let mut reduce_motion = use_signal(|| s_now.ui.reduce_motion);
     let mut storage_root = use_signal(|| s_now.storage_root.clone());
@@ -131,6 +134,12 @@ pub fn SettingsPanel(
         if s.ui.theme != prev.ui.theme {
             theme.set(s.ui.theme);
         }
+        if s.ui.custom_themes != prev.ui.custom_themes {
+            custom_themes.set(s.ui.custom_themes.clone());
+        }
+        if s.ui.active_custom_theme_id != prev.ui.active_custom_theme_id {
+            active_custom_id.set(s.ui.active_custom_theme_id.clone());
+        }
         if s.ui.accent_intensity != prev.ui.accent_intensity {
             accent.set(s.ui.accent_intensity);
         }
@@ -188,7 +197,14 @@ pub fn SettingsPanel(
         UiDensity::Comfortable => "comfortable",
         UiDensity::Compact => "compact",
     };
-    let theme_str = theme().serde_key();
+    let custom_list = custom_themes();
+    let active_custom = active_custom_id()
+        .filter(|id| custom_list.iter().any(|c| &c.id == id));
+    let theme_select_val = if let Some(ref cid) = active_custom {
+        format!("custom:{cid}")
+    } else {
+        format!("builtin:{}", theme().serde_key())
+    };
     let accent_str = match accent() {
         AccentIntensity::Soft => "soft",
         AccentIntensity::Normal => "normal",
@@ -296,16 +312,114 @@ pub fn SettingsPanel(
                                     div { class: "settings-field",
                                         label { "Theme" }
                                         select {
-                                            value: "{theme_str}",
+                                            value: "{theme_select_val}",
                                             onchange: move |evt: Event<FormData>| {
-                                                theme.set(UiTheme::from_key(evt.value().as_str()));
+                                                let val = evt.value();
+                                                if let Some(cid) = val.strip_prefix("custom:") {
+                                                    active_custom_id.set(Some(cid.to_string()));
+                                                } else {
+                                                    let key = val.strip_prefix("builtin:").unwrap_or(&val);
+                                                    theme.set(UiTheme::from_key(key));
+                                                    active_custom_id.set(None);
+                                                }
                                             },
-                                            for t in UiTheme::all() {
-                                                option {
-                                                    value: "{t.serde_key()}",
-                                                    "{t.label()} — {t.description()}"
+                                            if !custom_list.is_empty() {
+                                                optgroup { label: "Imported VS Code Themes",
+                                                    for ct in custom_list.iter() {
+                                                        option {
+                                                            key: "opt-{ct.id}",
+                                                            value: "custom:{ct.id}",
+                                                            if ct.is_light {
+                                                                "{ct.name} (VS Code · Light)"
+                                                            } else {
+                                                                "{ct.name} (VS Code · Dark)"
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
+                                            optgroup { label: "Built-in Themes",
+                                                for t in UiTheme::all() {
+                                                    option {
+                                                        key: "opt-builtin-{t.serde_key()}",
+                                                        value: "builtin:{t.serde_key()}",
+                                                        "{t.label()} — {t.description()}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        div { class: "settings-theme-actions",
+                                            button {
+                                                r#type: "button",
+                                                class: "btn btn-ghost",
+                                                onclick: move |_| {
+                                                    let Some((imported, errors)) =
+                                                        crate::ui::theme_selector::pick_vscode_theme_files()
+                                                    else {
+                                                        return;
+                                                    };
+                                                    if !imported.is_empty() {
+                                                        let mut list = custom_themes();
+                                                        let mut latest_id = None;
+                                                        let mut latest_name = String::new();
+                                                        for ct in imported {
+                                                            latest_id = Some(ct.id.clone());
+                                                            latest_name = ct.name.clone();
+                                                            if let Some(slot) =
+                                                                list.iter_mut().find(|x| x.id == ct.id)
+                                                            {
+                                                                *slot = ct;
+                                                            } else {
+                                                                list.push(ct);
+                                                            }
+                                                        }
+                                                        custom_themes.set(list);
+                                                        if let Some(id) = latest_id {
+                                                            active_custom_id.set(Some(id));
+                                                        }
+                                                        let msg = if errors.is_empty() {
+                                                            format!("Added '{latest_name}' — click Save Changes to apply.")
+                                                        } else {
+                                                            format!(
+                                                                "Added '{latest_name}', but {} failed: {}",
+                                                                errors.len(),
+                                                                errors.join("; ")
+                                                            )
+                                                        };
+                                                        theme_import_note.set(Some(msg));
+                                                    } else if !errors.is_empty() {
+                                                        theme_import_note.set(Some(format!(
+                                                            "Import failed: {}",
+                                                            errors.join("; ")
+                                                        )));
+                                                    }
+                                                },
+                                                super::icons::ActionIcon { name: "import", size: 14 }
+                                                span { "Import VS Code Theme…" }
+                                            }
+                                            if let Some(ref cid) = active_custom {
+                                                {
+                                                    let del_id = cid.clone();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "btn btn-ghost",
+                                                            onclick: move |_| {
+                                                                let mut list = custom_themes();
+                                                                list.retain(|c| c.id != del_id);
+                                                                custom_themes.set(list);
+                                                                active_custom_id.set(None);
+                                                                theme_import_note.set(None);
+                                                            },
+                                                            super::icons::ActionIcon { name: "delete", size: 14 }
+                                                            span { "Remove" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if let Some(ref note) = theme_import_note() {
+                                            p { class: "hint", style: "margin-top: 6px;", "{note}" }
                                         }
                                     }
                                     div { class: "settings-field",
@@ -929,11 +1043,14 @@ pub fn SettingsPanel(
                                                                                             response_font_size_px: response_font(),
                                                                                             sidebar_width_px: sidebar_w(),
                                                                                             request_pane_height_px: request_h(),
+                                                                                            request_split_pct: settings().ui.request_split_pct,
                                                                                             console_height_px: console_h(),
                                                                                             density: density(),
                                                                                             wrap_editor_text: wrap_editor(),
                                                                                             tab_size: tab_size(),
                                                                                             theme: theme(),
+                                                                                            custom_themes: custom_themes(),
+                                                                                            active_custom_theme_id: active_custom_id(),
                                                                                             accent_intensity: accent(),
                                                                                             reduce_motion: reduce_motion(),
                                                                                             show_status_bar: show_status(),
@@ -1112,11 +1229,14 @@ pub fn SettingsPanel(
                                 response_font_size_px: response_font(),
                                 sidebar_width_px: sidebar_w(),
                                 request_pane_height_px: request_h(),
+                                request_split_pct: cur.ui.request_split_pct,
                                 console_height_px: console_h(),
                                 density: density(),
                                 wrap_editor_text: wrap_editor(),
                                 tab_size: tab_size(),
                                 theme: theme(),
+                                custom_themes: custom_themes(),
+                                active_custom_theme_id: active_custom_id(),
                                 accent_intensity: accent(),
                                 reduce_motion: reduce_motion(),
                                 show_status_bar: show_status(),

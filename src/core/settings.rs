@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+use crate::core::vscode_theme::CustomTheme;
+
 /// Per-request send options (timeout / redirects / TLS verify).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestSettings {
@@ -78,6 +80,10 @@ fn default_request_pane_height_px() -> u32 {
     0
 }
 
+fn default_request_split_pct() -> u32 {
+    UiSettings::DEFAULT_SPLIT_PCT
+}
+
 fn default_console_height_px() -> u32 {
     148
 }
@@ -131,8 +137,7 @@ pub struct ThemeGroup {
 }
 
 /// Workbench color theme (class token on `.app-shell`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UiTheme {
     /// Dark glass + Spotify green accent (default).
     #[default]
@@ -177,13 +182,18 @@ impl UiTheme {
         }
     }
 
-    /// Parse from snake_case key (falls back to `Spotify`).
+    /// Parse from snake_case key (accepts canonical keys and legacy serde keys, falls back to `Spotify`).
     pub fn from_key(key: &str) -> Self {
-        Self::all()
-            .iter()
-            .copied()
-            .find(|t| t.serde_key() == key)
-            .unwrap_or(Self::Spotify)
+        let norm = key.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "git_hub_light" => Self::GitHubLight,
+            "git_hub_dark_hc" => Self::GitHubDarkHc,
+            other => Self::all()
+                .iter()
+                .copied()
+                .find(|t| t.serde_key() == other)
+                .unwrap_or(Self::Spotify),
+        }
     }
 
     /// CSS class on `.app-shell` (e.g. `theme-spotify`).
@@ -282,11 +292,24 @@ impl UiTheme {
     }
 }
 
+impl Serialize for UiTheme {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.serde_key())
+    }
+}
+
 impl<'de> Deserialize<'de> for UiTheme {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let key = String::deserialize(deserializer)?;
         Ok(Self::from_key(&key))
     }
+}
+
+/// Unified theme choice across built-in themes and imported VS Code themes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeSelection {
+    Builtin(UiTheme),
+    Custom(String),
 }
 
 /// Accent soft-fill strength (Spotify green stays; only intensity scales).
@@ -358,9 +381,12 @@ pub struct UiSettings {
     /// Left sidebar width in px (`--sidebar-w`).
     #[serde(default = "default_sidebar_width_px")]
     pub sidebar_width_px: u32,
-    /// Request builder pane height in px (`--request-h`).
+    /// Request builder pane height in px (`--request-h`, legacy).
     #[serde(default = "default_request_pane_height_px")]
     pub request_pane_height_px: u32,
+    /// Request vs Response complementary split percentage (15..=85; Response gets `100 - request_split_pct`).
+    #[serde(default = "default_request_split_pct")]
+    pub request_split_pct: u32,
     /// Console body height in px when open (`--console-h`).
     #[serde(default = "default_console_height_px")]
     pub console_height_px: u32,
@@ -376,6 +402,12 @@ pub struct UiSettings {
     /// Color theme class on `.app-shell`.
     #[serde(default)]
     pub theme: UiTheme,
+    /// Imported VS Code custom themes persisted with settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_themes: Vec<CustomTheme>,
+    /// Active imported custom theme id (takes precedence over `theme` when present).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_custom_theme_id: Option<String>,
     /// Accent soft-fill intensity class on `.app-shell`.
     #[serde(default)]
     pub accent_intensity: AccentIntensity,
@@ -415,11 +447,14 @@ impl Default for UiSettings {
             response_font_size_px: default_response_font_size_px(),
             sidebar_width_px: default_sidebar_width_px(),
             request_pane_height_px: default_request_pane_height_px(),
+            request_split_pct: default_request_split_pct(),
             console_height_px: default_console_height_px(),
             density: UiDensity::default(),
             wrap_editor_text: default_wrap_editor_text(),
             tab_size: default_tab_size(),
             theme: UiTheme::default(),
+            custom_themes: Vec::new(),
+            active_custom_theme_id: None,
             accent_intensity: AccentIntensity::default(),
             reduce_motion: false,
             show_status_bar: default_show_status_bar(),
@@ -440,6 +475,9 @@ impl UiSettings {
     pub const SIDEBAR_MAX_PX: u32 = 480;
     pub const REQUEST_PANE_MIN_PX: u32 = 120;
     pub const REQUEST_PANE_MAX_PX: u32 = 560;
+    pub const SPLIT_MIN_PCT: u32 = 15;
+    pub const SPLIT_MAX_PCT: u32 = 85;
+    pub const DEFAULT_SPLIT_PCT: u32 = 55;
     pub const CONSOLE_MIN_PX: u32 = 72;
     pub const CONSOLE_MAX_PX: u32 = 420;
     pub const TOOLBAR_MIN_PX: u32 = 34;
@@ -471,6 +509,10 @@ impl UiSettings {
         px.clamp(Self::REQUEST_PANE_MIN_PX, Self::REQUEST_PANE_MAX_PX)
     }
 
+    pub fn clamp_split_pct(pct: u32) -> u32 {
+        pct.clamp(Self::SPLIT_MIN_PCT, Self::SPLIT_MAX_PCT)
+    }
+
     pub fn clamp_console_height(px: u32) -> u32 {
         px.clamp(Self::CONSOLE_MIN_PX, Self::CONSOLE_MAX_PX)
     }
@@ -498,12 +540,63 @@ impl UiSettings {
             self.request_pane_height_px =
                 Self::clamp_request_pane_height(self.request_pane_height_px);
         }
+        self.request_split_pct = Self::clamp_split_pct(self.request_split_pct);
         self.console_height_px = Self::clamp_console_height(self.console_height_px);
         self.tab_size = Self::clamp_tab_size(self.tab_size);
         self.splash_min_ms = Self::clamp_splash_min_ms(self.splash_min_ms);
         self.zoom_percent = Self::clamp_zoom_percent(self.zoom_percent);
         self.toolbar_height_px = Self::clamp_toolbar_height(self.toolbar_height_px);
+        if let Some(ref active_id) = self.active_custom_theme_id {
+            if !self.custom_themes.iter().any(|t| &t.id == active_id) {
+                self.active_custom_theme_id = None;
+            }
+        }
         self
+    }
+
+    /// Currently active imported VS Code theme, if selected and present.
+    pub fn active_custom_theme(&self) -> Option<&CustomTheme> {
+        let id = self.active_custom_theme_id.as_deref()?;
+        self.custom_themes.iter().find(|t| t.id == id)
+    }
+
+    /// Human-readable active theme label (custom theme name or built-in theme label).
+    #[allow(dead_code)]
+    pub fn active_theme_label(&self) -> String {
+        if let Some(custom) = self.active_custom_theme() {
+            custom.name.clone()
+        } else {
+            self.theme.label().to_string()
+        }
+    }
+
+    /// Inline CSS custom property declarations for active custom theme, or empty string.
+    pub fn custom_theme_inline_css(&self) -> String {
+        self.active_custom_theme()
+            .map(CustomTheme::inline_style_css)
+            .unwrap_or_default()
+    }
+
+    /// Insert or update an imported custom theme by `id` and activate it.
+    pub fn upsert_custom_theme(&mut self, theme: CustomTheme) -> String {
+        let id = theme.id.clone();
+        if let Some(slot) = self.custom_themes.iter_mut().find(|t| t.id == id) {
+            *slot = theme;
+        } else {
+            self.custom_themes.push(theme);
+        }
+        self.active_custom_theme_id = Some(id.clone());
+        id
+    }
+
+    /// Delete an imported custom theme by `id`; clears active selection if it was active.
+    pub fn remove_custom_theme(&mut self, id: &str) -> bool {
+        let before = self.custom_themes.len();
+        self.custom_themes.retain(|t| t.id != id);
+        if self.active_custom_theme_id.as_deref() == Some(id) {
+            self.active_custom_theme_id = None;
+        }
+        self.custom_themes.len() != before
     }
 
     /// Extra class tokens for `.app-shell` (density / wrap / accent / motion).
@@ -517,8 +610,16 @@ impl UiSettings {
         } else {
             "editor-nowrap"
         };
-        let theme = self.theme.class_token();
-        let chassis = self.theme.chassis_token().unwrap_or("");
+        let (theme, chassis) = if let Some(custom) = self.active_custom_theme() {
+            let mode_cls = if custom.is_light {
+                "theme-custom-light"
+            } else {
+                "theme-custom-dark"
+            };
+            ("theme-custom", mode_cls)
+        } else {
+            (self.theme.class_token(), self.theme.chassis_token().unwrap_or(""))
+        };
         let accent = match self.accent_intensity {
             AccentIntensity::Soft => "accent-soft",
             AccentIntensity::Normal => "accent-normal",
@@ -756,6 +857,30 @@ impl AppSettings {
             Some(format!("http://{hp}"))
         }
     }
+
+    /// Merge settings when switching workspaces: an uninitialized target directory inherits
+    /// current preferences (`theme`, `custom_themes`, `zoom`, `fonts`, bookmarks), while an
+    /// initialized workspace keeps its own saved settings and merges bookmarks.
+    pub fn merge_for_workspace_switch(
+        &self,
+        target_has_snapshot: bool,
+        target_settings: AppSettings,
+        target_root: &str,
+    ) -> AppSettings {
+        let mut merged = if target_has_snapshot {
+            target_settings
+        } else {
+            self.clone()
+        };
+        merged.storage_root = target_root.to_string();
+        for path in &self.storage_roots {
+            if !merged.storage_roots.iter().any(|p| p == path) {
+                merged.storage_roots.push(path.clone());
+            }
+        }
+        merged.ui = merged.ui.clamped();
+        merged
+    }
 }
 
 #[cfg(test)]
@@ -930,5 +1055,108 @@ mod tests {
         cs.remove_recent_repo("https://github.com/acme/payments-api.git", "");
         assert_eq!(cs.recent_repos.len(), 1);
         assert_eq!(cs.recent_repos[0].short_name(), "acme/users-service");
+    }
+
+    #[test]
+    fn custom_theme_upsert_tokens_and_remove() {
+        let custom = crate::core::vscode_theme::parse_vscode_theme_str(
+            r##"{
+                "name": "Solar Day Custom",
+                "type": "light",
+                "colors": {
+                    "editor.background": "#fafafa",
+                    "editor.foreground": "#1f2328",
+                    "button.background": "#2563eb"
+                }
+            }"##,
+            "solar",
+        )
+        .unwrap();
+
+        let mut ui = UiSettings::default();
+        let id = ui.upsert_custom_theme(custom);
+        assert_eq!(ui.active_custom_theme_id.as_deref(), Some(id.as_str()));
+        assert_eq!(ui.active_theme_label(), "Solar Day Custom");
+        let tokens = ui.shell_class_tokens();
+        assert!(tokens.contains("theme-custom"));
+        assert!(tokens.contains("theme-custom-light"));
+        assert!(!tokens.contains("theme-spotify"));
+        assert!(ui.custom_theme_inline_css().contains("--bg: #fafafa;"));
+
+        assert!(ui.remove_custom_theme(&id));
+        assert!(ui.custom_themes.is_empty());
+        assert_eq!(ui.active_custom_theme_id, None);
+        assert!(ui.shell_class_tokens().contains("theme-spotify"));
+    }
+
+    #[test]
+    fn all_themes_serde_roundtrip_and_legacy_keys() {
+        for &theme in UiTheme::all() {
+            let ui = UiSettings {
+                theme,
+                ..Default::default()
+            };
+            let json = serde_json::to_string(&ui).unwrap();
+            let decoded: UiSettings = serde_json::from_str(&json).unwrap();
+            assert_eq!(
+                decoded.theme, theme,
+                "theme {:?} should survive JSON roundtrip (json: {json})",
+                theme
+            );
+        }
+
+        // Legacy Serde snake_case keys written before Serialize matched serde_key()
+        let gh_light: UiSettings = serde_json::from_str(r#"{"theme":"git_hub_light"}"#).unwrap();
+        assert_eq!(gh_light.theme, UiTheme::GitHubLight);
+        let gh_hc: UiSettings = serde_json::from_str(r#"{"theme":"git_hub_dark_hc"}"#).unwrap();
+        assert_eq!(gh_hc.theme, UiTheme::GitHubDarkHc);
+    }
+
+    #[test]
+    fn liquid_split_pct_bounds_and_default() {
+        assert_eq!(UiSettings::default().request_split_pct, 55);
+        assert_eq!(UiSettings::clamp_split_pct(5), 15);
+        assert_eq!(UiSettings::clamp_split_pct(99), 85);
+        assert_eq!(UiSettings::clamp_split_pct(40), 40);
+        assert_eq!(100 - UiSettings::clamp_split_pct(40), 60);
+
+        let ui = UiSettings {
+            request_split_pct: 99,
+            ..Default::default()
+        }
+        .clamped();
+        assert_eq!(ui.request_split_pct, 85);
+    }
+
+    #[test]
+    fn workspace_switch_preserves_ui_prefs_for_new_folder() {
+        let mut cur = AppSettings::default();
+        cur.ui.theme = UiTheme::TokyoNight;
+        cur.ui.zoom_percent = 130;
+        cur.ui.layout = WorkbenchLayout::Row;
+        cur.storage_roots = vec!["/tmp/ws-a".into()];
+
+        // Uninitialized workspace carries forward theme/zoom/layout/bookmarks
+        let switched_new = cur.merge_for_workspace_switch(
+            false,
+            AppSettings::default(),
+            "/tmp/ws-new",
+        );
+        assert_eq!(switched_new.ui.theme, UiTheme::TokyoNight);
+        assert_eq!(switched_new.ui.zoom_percent, 130);
+        assert_eq!(switched_new.ui.layout, WorkbenchLayout::Row);
+        assert_eq!(switched_new.storage_root, "/tmp/ws-new");
+        assert_eq!(switched_new.storage_roots, vec!["/tmp/ws-a".to_string()]);
+
+        // Existing workspace retains its own theme while merging bookmarks
+        let mut existing = AppSettings::default();
+        existing.ui.theme = UiTheme::Nord;
+        let switched_existing = cur.merge_for_workspace_switch(
+            true,
+            existing,
+            "/tmp/ws-existing",
+        );
+        assert_eq!(switched_existing.ui.theme, UiTheme::Nord);
+        assert_eq!(switched_existing.storage_roots, vec!["/tmp/ws-a".to_string()]);
     }
 }
