@@ -86,6 +86,20 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.33",
+        date: "2026-12-02",
+        headline: "Toolbar Menu Fix & UI Polish",
+        summary: "Fixed top-bar File/Tools/View/Cloud dropdown menu clicks blocked by portal layer stacking context.",
+        sections: &[
+            ReleaseSection {
+                title: "UI Fixes",
+                items: &[
+                    "Removed .app-portal-layer z-index stacking context so top-bar dropdown menus render above their dismiss backdrop and remain clickable",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.32",
         date: "2026-12-02",
         headline: "VS Code Theme Import, Modal Focus Isolation & UI Fixes",

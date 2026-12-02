@@ -200,7 +200,6 @@ body {
   width: 0;
   height: 0;
   overflow: visible;
-  z-index: 2000;
 }
 
 .app-shell.modal-open > :not(.app-portal-layer) {
