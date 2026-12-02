@@ -86,6 +86,46 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.32",
+        date: "2026-12-02",
+        headline: "VS Code Theme Import, Modal Focus Isolation & UI Fixes",
+        summary: "Separated CSS color & theme tokens with light-mode fixes, added VS Code theme import inside the Theme Selector, enforced strict modal focus priority, and fixed theme persistence & editor/URL layout bugs.",
+        sections: &[
+            ReleaseSection {
+                title: "Themes & Light Mode",
+                items: &[
+                    "Import VS Code color themes (.json / .jsonc) directly from the Theme Selector menu, Settings, or Command Palette",
+                    "Extracted base tokens (colors.css) & built-in palettes (themes.css) and fixed light-mode contrast across Settings, Undo/Redo, Modals, & Code Editors",
+                    "Fixed selected theme persistence across restarts (including GitHub Light / GitHub Dark HC) and workspace switches",
+                ],
+            },
+            ReleaseSection {
+                title: "UI, Modals & Editor Fixes",
+                items: &[
+                    "Priority modal isolation: opening any modal or Command Palette blocks background interaction until dismissed",
+                    "Added adjustable height (+/- controls & drag handle) for JSON & code editors plus Beautify JSON error feedback",
+                    "Fixed URL & KV variable highlight clipping and restored full-width/height row-oriented Request/Response layout",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
+        version: "0.2.30",
+        date: "2026-11-30",
+        headline: "NL Command Palette, 4xx/5xx Diagnose & Fix & GraphQL Explorer",
+        summary: "Added natural-language request search in Command Palette, 1-click 4xx/5xx response diagnosis & fixes, GraphQL Schema Explorer, Homebrew cask updates, and desktop UI polish.",
+        sections: &[
+            ReleaseSection {
+                title: "Productivity & Diagnostics",
+                items: &[
+                    "Natural-language request search in Command Palette (Cmd/Ctrl+K) and 4xx/5xx Diagnose & Fix suggestions in Response Viewer",
+                    "Built-in GraphQL Schema Explorer and desktop polish across dropdowns, Pretty selection, gRPC, & Docs tabs",
+                    "Updated Homebrew cask, GitHub Sponsors/Solana links, and install.sh tag resolution",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.29",
         date: "2026-11-29",
         headline: "Local 3-OS Release Pipeline & Updated Install Docs",
@@ -263,6 +303,10 @@ mod tests {
     fn built_in_release_notes_are_nonempty() {
         let notes = release_notes();
         assert!(!notes.is_empty());
+        assert_eq!(
+            notes[0].version, CURRENT_VERSION,
+            "newest RELEASE_NOTES entry must match Cargo.toml CURRENT_VERSION"
+        );
         assert!(notes.iter().all(|n| !n.version.is_empty() && !n.sections.is_empty()));
     }
 }
