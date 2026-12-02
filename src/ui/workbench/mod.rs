@@ -374,10 +374,18 @@ pub fn Workbench() -> Element {
                             }}
                         }}
 
-                        if (!isMeta) return;
+                        if (!isMeta && !(e.ctrlKey && e.key === 'Tab')) return;
                         if (document.querySelector('.app-shell.modal-open, .modal-backdrop')) return;
 
-                        if (e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P') {{
+                        if (e.ctrlKey && !e.metaKey && e.key === 'Tab') {{
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const btn = document.getElementById(e.shiftKey ? 'blitz-btn-prev-tab' : 'blitz-btn-next-tab');
+                            if (btn) btn.click();
+                            return;
+                        }}
+
+                        if (isMeta && (e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P')) {{
                             const cur = document.activeElement;
                             if (cur && cur !== document.body && !cur.classList.contains('palette-search-input')) {{
                                 window.__blitz_last_focused = cur;
@@ -404,6 +412,80 @@ pub fn Workbench() -> Element {
                             e.preventDefault();
                             e.stopPropagation();
                             const btn = document.getElementById('blitz-btn-zoom-reset');
+                            if (btn) btn.click();
+                            return;
+                        }}
+
+                        if (!e.shiftKey && !e.altKey) {{
+                            const k = (e.key || '').toLowerCase();
+                            if (k === 'w') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-close-tab');
+                                if (btn) btn.click();
+                                return;
+                            }}
+                            if (k === 't') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-new-tab');
+                                if (btn) btn.click();
+                                return;
+                            }}
+                            if (k === 'l') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const urlEl = document.getElementById('np-url-input') || document.querySelector('.url-input');
+                                if (urlEl && typeof urlEl.focus === 'function') {{
+                                    urlEl.focus();
+                                    if (typeof urlEl.select === 'function') urlEl.select();
+                                }}
+                                return;
+                            }}
+                            if (k === 's') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-save');
+                                if (btn) btn.click();
+                                return;
+                            }}
+                            if (k === 'r') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-send');
+                                if (btn) btn.click();
+                                return;
+                            }}
+                            if (e.key === 'Enter') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-send');
+                                if (btn) btn.click();
+                                return;
+                            }}
+                            if (k >= '1' && k <= '9') {{
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const btn = document.getElementById('blitz-btn-tab-' + k);
+                                if (btn) btn.click();
+                                return;
+                            }}
+                        }}
+
+                        if ((e.shiftKey && !e.altKey && (e.code === 'BracketRight' || e.key === '}}' || e.key === ']'))
+                            || (e.altKey && !e.shiftKey && e.key === 'ArrowRight')) {{
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const btn = document.getElementById('blitz-btn-next-tab');
+                            if (btn) btn.click();
+                            return;
+                        }}
+
+                        if ((e.shiftKey && !e.altKey && (e.code === 'BracketLeft' || e.key === '{{' || e.key === '['))
+                            || (e.altKey && !e.shiftKey && e.key === 'ArrowLeft')) {{
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const btn = document.getElementById('blitz-btn-prev-tab');
                             if (btn) btn.click();
                             return;
                         }}
@@ -632,6 +714,69 @@ pub fn Workbench() -> Element {
             prev_responses.set(prev_map);
         }
         open_tabs.set(tabs);
+    });
+
+    let do_close_active_tab = use_callback(move |_| {
+        if show_settings() {
+            settings_tab_open.set(false);
+            show_settings.set(false);
+        } else if show_vars() {
+            let mut st = st;
+            vars_tab_open.set(false);
+            show_vars.set(false);
+            st.persist();
+        } else if show_runner() {
+            let mut st = st;
+            st.runner_tab_open.set(false);
+            show_runner.set(false);
+        } else if (st.show_perf)() {
+            let mut st = st;
+            st.perf_tab_open.set(false);
+            st.show_perf.set(false);
+        } else if (st.show_team)() {
+            let mut st = st;
+            st.team_tab_open.set(false);
+            st.show_team.set(false);
+        } else if (st.show_lint)() {
+            let mut st = st;
+            st.lint_tab_open.set(false);
+            st.show_lint.set(false);
+        } else if (st.show_whats_new)() {
+            let mut st = st;
+            st.whats_new_tab_open.set(false);
+            st.show_whats_new.set(false);
+        } else {
+            do_close_tab(draft().id);
+        }
+    });
+
+    let do_step_tab = use_callback(move |delta: isize| {
+        let tabs = open_tabs();
+        if tabs.len() <= 1 {
+            return;
+        }
+        let cur_id = draft().id;
+        let cur_idx = tabs.iter().position(|t| t.id == cur_id).unwrap_or(0) as isize;
+        let len = tabs.len() as isize;
+        let next_idx = ((cur_idx + delta).rem_euclid(len)) as usize;
+        if let Some(target) = tabs.get(next_idx) {
+            do_switch_tab(target.id);
+        }
+    });
+
+    let do_switch_tab_num = use_callback(move |digit: usize| {
+        let tabs = open_tabs();
+        if tabs.is_empty() || digit == 0 {
+            return;
+        }
+        let target = if digit == 9 && tabs.len() > 9 {
+            tabs.last()
+        } else {
+            tabs.get(digit - 1)
+        };
+        if let Some(t) = target {
+            do_switch_tab(t.id);
+        }
     });
 
     let do_reorder_tab = use_callback(move |(from_idx, to_idx): (usize, usize)| {
@@ -2168,37 +2313,7 @@ pub fn Workbench() -> Element {
                     }
                     Key::Character(c) if meta && !shift && c.eq_ignore_ascii_case("w") => {
                         evt.prevent_default();
-                        if show_settings() {
-                            settings_tab_open.set(false);
-                            show_settings.set(false);
-                        } else if show_vars() {
-                            let mut st = st;
-                            vars_tab_open.set(false);
-                            show_vars.set(false);
-                            st.persist();
-                        } else if show_runner() {
-                            let mut st = st;
-                            st.runner_tab_open.set(false);
-                            show_runner.set(false);
-                        } else if (st.show_perf)() {
-                            let mut st = st;
-                            st.perf_tab_open.set(false);
-                            st.show_perf.set(false);
-                        } else if (st.show_team)() {
-                            let mut st = st;
-                            st.team_tab_open.set(false);
-                            st.show_team.set(false);
-                        } else if (st.show_lint)() {
-                            let mut st = st;
-                            st.lint_tab_open.set(false);
-                            st.show_lint.set(false);
-                        } else if (st.show_whats_new)() {
-                            let mut st = st;
-                            st.whats_new_tab_open.set(false);
-                            st.show_whats_new.set(false);
-                        } else {
-                            do_close_tab(draft().id);
-                        }
+                        do_close_active_tab(());
                     }
                     Key::Character(ref c) if meta && !shift && c == "," => {
                         evt.prevent_default();
@@ -2241,11 +2356,7 @@ pub fn Workbench() -> Element {
                         if let Some(digit) = c.chars().next().and_then(|ch| ch.to_digit(10)) {
                             if (1..=9).contains(&digit) {
                                 evt.prevent_default();
-                                let target_idx = (digit - 1) as usize;
-                                let tabs = open_tabs();
-                                if let Some(target) = tabs.get(target_idx) {
-                                    do_switch_tab(target.id);
-                                }
+                                do_switch_tab_num(digit as usize);
                             }
                         }
                     }
@@ -4001,6 +4112,58 @@ pub fn Workbench() -> Element {
                     tabindex: "-1",
                     aria_hidden: "true",
                     onclick: move |_| do_zoom_reset(()),
+                }
+                button {
+                    id: "blitz-btn-close-tab",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_close_active_tab(()),
+                }
+                button {
+                    id: "blitz-btn-new-tab",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_new_tab(()),
+                }
+                button {
+                    id: "blitz-btn-save",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_save(()),
+                }
+                button {
+                    id: "blitz-btn-send",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_send(()),
+                }
+                button {
+                    id: "blitz-btn-next-tab",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_step_tab(1),
+                }
+                button {
+                    id: "blitz-btn-prev-tab",
+                    style: "display:none;",
+                    tabindex: "-1",
+                    aria_hidden: "true",
+                    onclick: move |_| do_step_tab(-1),
+                }
+                for n in 1..=9usize {
+                    button {
+                        key: "blitz-tab-btn-{n}",
+                        id: "blitz-btn-tab-{n}",
+                        style: "display:none;",
+                        tabindex: "-1",
+                        aria_hidden: "true",
+                        onclick: move |_| do_switch_tab_num(n),
+                    }
                 }
 
                 if let Some((pct, _)) = zoom_overlay() {

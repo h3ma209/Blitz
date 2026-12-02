@@ -86,6 +86,22 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.34",
+        date: "2026-12-02",
+        headline: "Browser-Style Tab & Navigation Shortcuts",
+        summary: "Added global capture-phase browser shortcuts so Cmd/Ctrl+W, Cmd/Ctrl+T, Cmd/Ctrl+L, tab cycling, and Send/Save work reliably regardless of focus.",
+        sections: &[
+            ReleaseSection {
+                title: "Keyboard Shortcuts",
+                items: &[
+                    "Cmd/Ctrl+W closes the active tab (or open stage page); Cmd/Ctrl+T opens a new request tab",
+                    "Cmd/Ctrl+L focuses and selects the URL bar; Cmd/Ctrl+R or Cmd/Ctrl+Enter sends/cancels the request; Cmd/Ctrl+S saves",
+                    "Ctrl+Tab / Ctrl+Shift+Tab, Cmd/Ctrl+Shift+[ / ], Cmd/Ctrl+Alt+Left/Right, and Cmd/Ctrl+1..9 switch tabs",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.33",
         date: "2026-12-02",
         headline: "Toolbar Menu Fix & UI Polish",
