@@ -61,13 +61,17 @@ docker run --rm --platform linux/amd64 \
     apt-get update -qq
     apt-get install -y -qq \
       curl ca-certificates pkg-config build-essential libssl-dev \
-      libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev \
+      libwebkit2gtk-4.1-dev libgtk-3-dev \
       libayatana-appindicator3-dev librsvg2-dev patchelf
     if ! command -v cargo >/dev/null 2>&1; then
       curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
     fi
     export PATH="/root/.cargo/bin:${PATH}"
     CARGO_TARGET_DIR=/work/target-linux cargo build --release --locked
+    if readelf -d /work/target-linux/release/blitz | grep -qi "libxdo"; then
+      echo "ERROR: Linux blitz binary must not have a DT_NEEDED entry for libxdo" >&2
+      exit 1
+    fi
     cp /work/target-linux/release/blitz /work/dist/blitz
     tar -czf /work/dist/blitz-linux-x86_64.tar.gz -C /work/dist blitz
     rm -f /work/dist/blitz

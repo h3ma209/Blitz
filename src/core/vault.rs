@@ -3,7 +3,7 @@
 //! File: `{data_dir}/blitz/vault.json` — flat `{ "key": "value", … }`.
 //! Also falls back to SecretsStore service `Blitz (vault)` / account=`key`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,9 @@ pub enum VaultError {
 pub struct VaultStore {
     #[serde(default)]
     pub entries: HashMap<String, String>,
+    /// Keys whose secret values live in the OS Keychain (`SecretsStore`) rather than `vault.json`.
+    #[serde(default)]
+    pub keychain_keys: BTreeSet<String>,
 }
 
 impl VaultStore {
@@ -59,6 +62,63 @@ impl VaultStore {
 
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
         self.entries.insert(key.into(), value.into());
+    }
+
+    /// Store a secret in `SecretsStore` (OS Keychain) and track its key name without writing the value to `vault.json`.
+    pub fn store_in_keychain(
+        &mut self,
+        store: &dyn SecretsStore,
+        key: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        let k = key.trim();
+        if k.is_empty() {
+            return Err("vault key cannot be empty".into());
+        }
+        store
+            .set(&service_name(VAULT_ACCOUNT_ID), k, value)
+            .map_err(|e| e.to_string())?;
+        self.keychain_keys.insert(k.to_string());
+        self.entries.remove(k);
+        Ok(())
+    }
+
+    /// Delete a secret from `SecretsStore` (OS Keychain) and untrack its key name.
+    pub fn delete_from_keychain(&mut self, store: &dyn SecretsStore, key: &str) -> Result<(), String> {
+        let k = key.trim();
+        if k.is_empty() {
+            return Ok(());
+        }
+        let _ = store.delete(&service_name(VAULT_ACCOUNT_ID), k);
+        self.keychain_keys.remove(k);
+        Ok(())
+    }
+
+    /// Read all tracked keychain-backed `(key, value)` pairs from `SecretsStore`.
+    pub fn keychain_rows(&self, store: &dyn SecretsStore) -> Vec<(String, String)> {
+        let svc = service_name(VAULT_ACCOUNT_ID);
+        self.keychain_keys
+            .iter()
+            .map(|k| {
+                let val = store.get(&svc, k).unwrap_or_default();
+                (k.clone(), val)
+            })
+            .collect()
+    }
+
+    /// Move all plaintext `entries` into `SecretsStore` (OS Keychain) and clear plaintext `entries`.
+    pub fn migrate_entries_to_keychain(&mut self, store: &dyn SecretsStore) -> Result<usize, String> {
+        let keys: Vec<(String, String)> = self
+            .entries
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut moved = 0;
+        for (k, v) in keys {
+            self.store_in_keychain(store, &k, &v)?;
+            moved += 1;
+        }
+        Ok(moved)
     }
 }
 
@@ -107,5 +167,33 @@ mod tests {
             resolve_vault_key(&vault, Some(&store), "secret_key").as_deref(),
             Some("from-kc")
         );
+    }
+
+    #[test]
+    fn keychain_store_migrate_and_delete() {
+        let dir = env::temp_dir().join(format!("blitz-vault-kc-{}", uuid::Uuid::new_v4()));
+        let store = InMemorySecrets::default();
+        let mut vault = VaultStore::default();
+        vault.set("token_a", "val_a");
+        vault.set("token_b", "val_b");
+
+        let moved = vault.migrate_entries_to_keychain(&store).unwrap();
+        assert_eq!(moved, 2);
+        assert!(vault.entries.is_empty());
+        assert_eq!(vault.keychain_keys.len(), 2);
+        vault.save(&dir).unwrap();
+
+        let loaded = VaultStore::load(&dir).unwrap();
+        assert!(loaded.entries.is_empty());
+        assert_eq!(
+            resolve_vault_key(&loaded, Some(&store), "token_a").as_deref(),
+            Some("val_a")
+        );
+        assert_eq!(loaded.keychain_rows(&store).len(), 2);
+
+        let mut loaded = loaded;
+        loaded.delete_from_keychain(&store, "token_a").unwrap();
+        assert_eq!(resolve_vault_key(&loaded, Some(&store), "token_a"), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

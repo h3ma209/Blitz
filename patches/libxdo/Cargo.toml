@@ -1,0 +1,9 @@
+[package]
+name = "libxdo"
+version = "0.6.0"
+edition = "2021"
+description = "Runtime dlopen shim for libxdo (supports libxdo.so.4, libxdo.so.3, libxdo.so, and graceful fallback when absent)"
+license = "MIT"
+
+[dependencies]
+libc = "0.2"

@@ -88,7 +88,8 @@ pub use history::{push_history, HistoryEntry, HISTORY_MAX};
 pub use openapi_watch::{collection_spec_drift, mark_collection_spec_synced, spec_mtime_secs};
 pub use impex::{
     bundled_postman_collections, export_collection_v21, export_openapi3, export_request_item,
-    import_collection_v21, import_curl, import_har, import_openapi3, import_request_item,
+    export_har_entry, import_collection_v21, import_curl, import_har, import_openapi3,
+    import_request_item,
     limitations_blurb, upsert_collection, ImpexError, UpsertCollectionResult,
 };
 pub use json_lint::{beautify_json_body, format_json_body, lint_json_body};

@@ -3706,21 +3706,53 @@ pub(crate) fn AuthEditor(
                 select {
                     class: "auth-type-select",
                     aria_label: "OAuth 2.0 Grant Type",
-                    value: if auth.oauth2.grant == OAuth2Grant::AuthorizationCode { "auth_code" } else { "client_creds" },
+                    value: match auth.oauth2.grant {
+                        OAuth2Grant::ClientCredentials => "client_creds",
+                        OAuth2Grant::AuthorizationCode => "auth_code",
+                        OAuth2Grant::DeviceCode => "device_code",
+                    },
                     onchange: move |evt: Event<FormData>| {
                         let mut a = live_auth.peek().clone();
-                        a.oauth2.grant = if evt.value() == "auth_code" {
-                            OAuth2Grant::AuthorizationCode
-                        } else {
-                            OAuth2Grant::ClientCredentials
+                        a.oauth2.grant = match evt.value().as_str() {
+                            "auth_code" => OAuth2Grant::AuthorizationCode,
+                            "device_code" => OAuth2Grant::DeviceCode,
+                            _ => OAuth2Grant::ClientCredentials,
                         };
                         live_auth.set(a.clone());
                         on_change.call(a);
                     },
                     option { value: "client_creds", "Client Credentials" }
                     option { value: "auth_code", "Authorization Code" }
+                    option { value: "device_code", "Device Code" }
                 }
                 super::icons::ActionIcon { name: "chevron-down", size: 14, class: "auth-type-caret".to_string() }
+            }
+            if auth.oauth2.grant == OAuth2Grant::AuthorizationCode {
+                label { class: "hint", style: "display: flex; align-items: center; gap: 6px; margin: 4px 0;",
+                    input {
+                        r#type: "checkbox",
+                        checked: auth.oauth2.use_pkce,
+                        onchange: move |evt: Event<FormData>| {
+                            let mut a = live_auth.peek().clone();
+                            a.oauth2.use_pkce = evt.checked();
+                            live_auth.set(a.clone());
+                            on_change.call(a);
+                        }
+                    }
+                    "Use PKCE (S256)"
+                }
+            }
+            if auth.oauth2.grant == OAuth2Grant::DeviceCode {
+                input {
+                    placeholder: "Device Authorization URL",
+                    value: "{auth.oauth2.device_auth_url}",
+                    oninput: move |evt: Event<FormData>| {
+                        let mut a = live_auth.peek().clone();
+                        a.oauth2.device_auth_url = evt.value();
+                        live_auth.set(a.clone());
+                        on_change.call(a);
+                    }
+                }
             }
             if let Some(vctx) = &vctx_opt {
                 VarHoverInput {
@@ -3884,36 +3916,79 @@ pub(crate) fn AuthEditor(
             p { class: "hint",
                 "Access token: "
                 code { "{auth.oauth2.access_token}" }
+                if let Some(exp) = auth.oauth2.expires_at_epoch_s {
+                    span { style: "margin-left: 8px; opacity: 0.75;",
+                        if crate::core::oauth::is_token_expired(&auth.oauth2, 30) {
+                            "(expired / auto-refresh on Send)"
+                        } else {
+                            "(expires @{exp})"
+                        }
+                    }
+                }
             }
-            button {
-                class: "btn btn-ghost",
-                onclick: move |_| {
-                    let a = live_auth.peek().clone();
-                    spawn(async move {
-                        let (tx, rx) = tokio::sync::oneshot::channel();
-                        let mut oauth2_cfg = a.oauth2.clone();
-                        std::thread::spawn(move || {
-                            let res = fetch_oauth2_token(&mut oauth2_cfg);
-                            let _ = tx.send((res, oauth2_cfg));
-                        });
-                        if let Ok((res, updated_oauth2)) = rx.await {
-                            let mut next_auth = live_auth.peek().clone();
-                            match res {
-                                Ok(()) => {
-                                    next_auth.oauth2 = updated_oauth2;
-                                    live_auth.set(next_auth.clone());
-                                    on_change.call(next_auth);
-                                }
-                                Err(e) => {
-                                    next_auth.oauth2.access_token = format!("ERROR: {e}");
-                                    live_auth.set(next_auth.clone());
-                                    on_change.call(next_auth);
+            div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
+                button {
+                    class: "btn btn-ghost",
+                    onclick: move |_| {
+                        let a = live_auth.peek().clone();
+                        spawn(async move {
+                            let (tx, rx) = tokio::sync::oneshot::channel();
+                            let mut oauth2_cfg = a.oauth2.clone();
+                            std::thread::spawn(move || {
+                                let res = fetch_oauth2_token(&mut oauth2_cfg);
+                                let _ = tx.send((res, oauth2_cfg));
+                            });
+                            if let Ok((res, updated_oauth2)) = rx.await {
+                                let mut next_auth = live_auth.peek().clone();
+                                match res {
+                                    Ok(()) => {
+                                        next_auth.oauth2 = updated_oauth2;
+                                        live_auth.set(next_auth.clone());
+                                        on_change.call(next_auth);
+                                    }
+                                    Err(e) => {
+                                        next_auth.oauth2.access_token = format!("ERROR: {e}");
+                                        live_auth.set(next_auth.clone());
+                                        on_change.call(next_auth);
+                                    }
                                 }
                             }
-                        }
-                    });
-                },
-                "Get New Access Token"
+                        });
+                    },
+                    "Get New Access Token"
+                }
+                if !auth.oauth2.refresh_token.is_empty() {
+                    button {
+                        class: "btn btn-ghost",
+                        onclick: move |_| {
+                            let a = live_auth.peek().clone();
+                            spawn(async move {
+                                let (tx, rx) = tokio::sync::oneshot::channel();
+                                let mut oauth2_cfg = a.oauth2.clone();
+                                std::thread::spawn(move || {
+                                    let res = crate::core::oauth::refresh_oauth2_token(&mut oauth2_cfg);
+                                    let _ = tx.send((res, oauth2_cfg));
+                                });
+                                if let Ok((res, updated_oauth2)) = rx.await {
+                                    let mut next_auth = live_auth.peek().clone();
+                                    match res {
+                                        Ok(()) => {
+                                            next_auth.oauth2 = updated_oauth2;
+                                            live_auth.set(next_auth.clone());
+                                            on_change.call(next_auth);
+                                        }
+                                        Err(e) => {
+                                            next_auth.oauth2.access_token = format!("ERROR: {e}");
+                                            live_auth.set(next_auth.clone());
+                                            on_change.call(next_auth);
+                                        }
+                                    }
+                                }
+                            });
+                        },
+                        "Refresh Token"
+                    }
+                }
             }
         }
         if auth_type == AuthType::Inherit {

@@ -26,3 +26,14 @@ pub use keychain::{retrieve_user_key, store_user_key};
 
 #[cfg(target_os = "macos")]
 pub use keychain::OsKeychainSecrets;
+
+pub fn os_keychain_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        OsKeychainSecrets::available()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}

@@ -1388,6 +1388,146 @@ pub fn import_har(text: &str) -> Result<Collection, ImpexError> {
     Ok(col)
 }
 
+fn is_sensitive_har_header(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "authorization" | "proxy-authorization" | "cookie" | "set-cookie" | "x-api-key"
+    )
+}
+
+fn har_headers_json(headers: &[(String, String)], redact_sensitive: bool) -> Vec<Value> {
+    headers
+        .iter()
+        .filter(|(k, _)| !k.trim().is_empty())
+        .map(|(k, v)| {
+            let value = if redact_sensitive && is_sensitive_har_header(k) {
+                "[REDACTED]"
+            } else {
+                v.as_str()
+            };
+            serde_json::json!({ "name": k, "value": value })
+        })
+        .collect()
+}
+
+fn har_query_json(url_str: &str) -> Vec<Value> {
+    let Some((_, q)) = url_str.split_once('?') else {
+        return Vec::new();
+    };
+    q.split('&')
+        .filter(|p| !p.is_empty())
+        .map(|pair| {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            let name = urlencoding::decode(k).unwrap_or_else(|_| k.into());
+            let value = urlencoding::decode(v).unwrap_or_else(|_| v.into());
+            serde_json::json!({ "name": name.as_ref(), "value": value.as_ref() })
+        })
+        .collect()
+}
+
+/// Export a single executed request + response as a HAR 1.2 JSON string.
+/// When `redact_sensitive` is true, Authorization/Cookie/X-Api-Key headers are replaced with `[REDACTED]`.
+pub fn export_har_entry(
+    draft: Option<&crate::core::RequestDraft>,
+    resp: &crate::core::ResponseView,
+    redact_sensitive: bool,
+) -> String {
+    let method = draft.map(|d| d.method.as_str()).unwrap_or("GET");
+    let url = if !resp.resolved_url.is_empty() {
+        resp.resolved_url.as_str()
+    } else {
+        draft.map(|d| d.url.as_str()).unwrap_or("")
+    };
+
+    let req_headers_raw: Vec<(String, String)> = if !resp.sent_headers.is_empty() {
+        resp.sent_headers.clone()
+    } else if let Some(d) = draft {
+        d.headers
+            .iter()
+            .filter(|h| h.enabled && !h.key.trim().is_empty())
+            .map(|h| (h.key.clone(), h.value.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let req_body = resp
+        .sent_body
+        .as_deref()
+        .or_else(|| draft.map(|d| d.body.as_str()))
+        .unwrap_or("");
+    let req_mime = req_headers_raw
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("application/json");
+    let resp_mime = resp
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("application/octet-stream");
+
+    let mut req_obj = serde_json::json!({
+        "method": method,
+        "url": url,
+        "httpVersion": "HTTP/1.1",
+        "cookies": [],
+        "headers": har_headers_json(&req_headers_raw, redact_sensitive),
+        "queryString": har_query_json(url),
+        "headersSize": -1,
+        "bodySize": req_body.len() as i64,
+    });
+    if !req_body.is_empty() {
+        req_obj["postData"] = serde_json::json!({
+            "mimeType": req_mime,
+            "text": req_body,
+        });
+    }
+
+    let started = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let total_ms = resp.timing.total_ms.max(resp.elapsed_ms) as u64;
+
+    let har = serde_json::json!({
+        "log": {
+            "version": "1.2",
+            "creator": { "name": "Blitz", "version": env!("CARGO_PKG_VERSION") },
+            "entries": [{
+                "startedDateTime": started,
+                "time": total_ms,
+                "request": req_obj,
+                "response": {
+                    "status": resp.status,
+                    "statusText": resp.status_text,
+                    "httpVersion": "HTTP/1.1",
+                    "cookies": [],
+                    "headers": har_headers_json(&resp.headers, redact_sensitive),
+                    "content": {
+                        "size": resp.body.len(),
+                        "mimeType": resp_mime,
+                        "text": resp.body,
+                    },
+                    "redirectURL": "",
+                    "headersSize": -1,
+                    "bodySize": resp.body.len() as i64,
+                },
+                "cache": {},
+                "timings": {
+                    "blocked": 0,
+                    "dns": resp.timing.dns_ms as i64,
+                    "connect": resp.timing.connect_ms as i64,
+                    "ssl": resp.timing.tls_ms as i64,
+                    "send": 0,
+                    "wait": resp.timing.ttfb_ms as i64,
+                    "receive": resp.timing.download_ms as i64,
+                }
+            }]
+        }
+    });
+
+    serde_json::to_string_pretty(&har).unwrap_or_default()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpsertCollectionResult {
     pub collection_id: Uuid,
@@ -2086,5 +2226,51 @@ mod tests {
         };
         assert!(req.headers.iter().any(|h| h.key == "X-New" && h.value == "2"));
         assert!(req.headers.iter().any(|h| h.key == "X-Num" && h.value == "42"));
+    }
+
+    #[test]
+    fn export_har_entry_sanitizes_and_roundtrips() {
+        let mut draft = RequestDraft::default();
+        draft.method = HttpMethod::Post;
+        draft.url = "https://api.example.com/v1/items?limit=10".into();
+        draft.body = r#"{"ok":true}"#.into();
+
+        let resp = crate::core::ResponseView {
+            status: 201,
+            status_text: "Created".into(),
+            headers: vec![
+                ("Content-Type".into(), "application/json".into()),
+                ("Set-Cookie".into(), "sid=secret".into()),
+            ],
+            body: r#"{"id":1}"#.into(),
+            elapsed_ms: 42,
+            error: None,
+            pipeline_log: Vec::new(),
+            console_messages: Vec::new(),
+            test_results: Vec::new(),
+            resolved_url: "https://api.example.com/v1/items?limit=10".into(),
+            sent_headers: vec![
+                ("Authorization".into(), "Bearer super-secret".into()),
+                ("Content-Type".into(), "application/json".into()),
+            ],
+            sent_body: Some(r#"{"ok":true}"#.into()),
+            visualizer_html: String::new(),
+            timing: crate::core::TimingBreakdown {
+                dns_ms: 4,
+                connect_ms: 8,
+                tls_ms: 10,
+                ttfb_ms: 15,
+                download_ms: 5,
+                total_ms: 42,
+            },
+        };
+
+        let har_json = export_har_entry(Some(&draft), &resp, true);
+        assert!(har_json.contains("[REDACTED]"));
+        assert!(!har_json.contains("super-secret"));
+        assert!(!har_json.contains("sid=secret"));
+
+        let imported = import_har(&har_json).unwrap();
+        assert_eq!(imported.items.len(), 1);
     }
 }

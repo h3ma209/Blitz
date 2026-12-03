@@ -8557,21 +8557,54 @@ html {
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--fs-input);
+  font-weight: 400;
+  font-style: normal;
   letter-spacing: var(--track-mono);
-  line-height: normal;
+  word-spacing: normal;
+  line-height: var(--lh-body);
   padding: var(--space-2) var(--space-3);
+  margin: 0;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  font-kerning: none;
+  text-rendering: auto;
+}
+
+/* Paired (0,4,1) selectors beat base `input:not(...)` (0,3,1) so input and mirror metrics stay identical */
+.var-hover-host.var-highlight-host > input.url-input.var-highlight-input,
+.has-url-input > .var-highlight-mirror,
+.var-hover-host.var-highlight-host:has(> .url-input) > .var-highlight-mirror {
+  font-family: var(--mono);
+  font-size: var(--fs-input);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: var(--track-mono);
+  word-spacing: normal;
+  line-height: var(--lh-body);
+  padding: 7px 14px;
   border: 1px solid transparent;
   box-sizing: border-box;
 }
 
-.has-url-input .var-highlight-mirror,
-.var-hover-host:has(> .url-input) .var-highlight-mirror {
-  padding: 7px 14px;
+.var-hover-host.var-highlight-host > input.kv-var-input.var-highlight-input,
+.var-hover-host.var-highlight-host:has(> .kv-var-input) > .var-highlight-mirror {
+  font-family: var(--mono);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: var(--track-mono);
+  word-spacing: normal;
+  line-height: var(--lh-body);
+  padding: 7px var(--space-3);
+  border: 1px solid transparent;
+  box-sizing: border-box;
 }
 
-.var-hover-host:has(> .kv-var-input) .var-highlight-mirror {
-  font-size: var(--fs-body);
-  padding: 7px var(--space-3);
+.var-hover-host > input.var-highlight-input {
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .var-highlight-host-multiline {
@@ -8611,6 +8644,11 @@ html {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
+  margin: 0;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  font-kerning: none;
+  text-rendering: auto;
 }
 
 .var-highlight-input::placeholder {

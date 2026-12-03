@@ -240,6 +240,7 @@ pub enum OAuth2Grant {
     #[default]
     ClientCredentials,
     AuthorizationCode,
+    DeviceCode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -251,6 +252,8 @@ pub struct OAuth2Config {
     #[serde(default)]
     pub token_url: String,
     #[serde(default)]
+    pub device_auth_url: String,
+    #[serde(default)]
     pub client_id: String,
     #[serde(default)]
     pub client_secret: String,
@@ -259,11 +262,17 @@ pub struct OAuth2Config {
     /// Loopback redirect, e.g. http://127.0.0.1:8765/callback
     #[serde(default)]
     pub redirect_uri: String,
+    /// Use PKCE (S256 code_challenge / code_verifier) for Authorization Code flow.
+    #[serde(default)]
+    pub use_pkce: bool,
     /// Cached access token after Get Token.
     #[serde(default)]
     pub access_token: String,
     #[serde(default)]
     pub refresh_token: String,
+    /// Unix epoch seconds when access_token expires (if `expires_in` was returned).
+    #[serde(default)]
+    pub expires_at_epoch_s: Option<u64>,
 }
 
 /// Saved response example (mocks / docs).
@@ -894,9 +903,13 @@ impl ResponseView {
     }
 }
 
-/// Split URL at '?' into base URL and parsed KeyValue query parameters.
+/// Split URL at '?' into base URL (preserving any `#fragment`) and parsed KeyValue query parameters.
 pub fn extract_url_query_params(url: &str) -> (String, Vec<KeyValue>) {
-    if let Some((base, query)) = url.split_once('?') {
+    let (no_frag, frag) = match url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (url, None),
+    };
+    if let Some((base, query)) = no_frag.split_once('?') {
         let mut params = Vec::new();
         for part in query.split('&') {
             if part.is_empty() {
@@ -916,18 +929,26 @@ pub fn extract_url_query_params(url: &str) -> (String, Vec<KeyValue>) {
                 });
             }
         }
-        (base.to_string(), params)
+        let full_base = match frag {
+            Some(f) => format!("{base}#{f}"),
+            None => base.to_string(),
+        };
+        (full_base, params)
     } else {
         (url.to_string(), Vec::new())
     }
 }
 
-/// Rebuild URL with enabled KeyValue query parameters.
+/// Rebuild URL with enabled KeyValue query parameters, keeping any `#fragment` after query string.
 pub fn build_url_with_params(base_url: &str, params: &[KeyValue]) -> String {
-    let clean_base = if let Some((base, _)) = base_url.split_once('?') {
+    let (no_frag, frag) = match base_url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (base_url, None),
+    };
+    let clean_base = if let Some((base, _)) = no_frag.split_once('?') {
         base
     } else {
-        base_url
+        no_frag
     };
     let enabled_parts: Vec<String> = params
         .iter()
@@ -941,11 +962,16 @@ pub fn build_url_with_params(base_url: &str, params: &[KeyValue]) -> String {
         })
         .collect();
 
-    if enabled_parts.is_empty() {
+    let mut out = if enabled_parts.is_empty() {
         clean_base.to_string()
     } else {
         format!("{}?{}", clean_base, enabled_parts.join("&"))
+    };
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
     }
+    out
 }
 
 /// Extract the path portion of a URL (excluding scheme, host:port, query string, and fragment).
@@ -1076,6 +1102,21 @@ mod tests {
         assert_eq!(base, url);
         assert!(params.is_empty());
         assert_eq!(build_url_with_params(&base, &params), url);
+    }
+
+    #[test]
+    fn test_query_params_preserve_fragment() {
+        let url = "https://api.example.com/v1/users?a=1&b=2#details";
+        let (base, params) = extract_url_query_params(url);
+        assert_eq!(base, "https://api.example.com/v1/users#details");
+        assert_eq!(params.len(), 2);
+        assert_eq!(params[1].key, "b");
+        assert_eq!(params[1].value, "2");
+        assert_eq!(build_url_with_params(&base, &params), url);
+        assert_eq!(
+            build_url_with_params(&base, &[]),
+            "https://api.example.com/v1/users#details"
+        );
     }
 
     #[test]

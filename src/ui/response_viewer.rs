@@ -60,6 +60,7 @@ pub fn ResponseViewer(
     let mut search_open = use_signal(|| false);
     let mut copied_body = use_signal(|| false);
     let mut copied_extract = use_signal(|| false);
+    let mut har_feedback = use_signal(|| None::<String>);
     let mut bound_feedback = use_signal(|| None::<String>);
     let mut show_diagnosis = use_signal(|| false);
     let mut applied_fix_msg = use_signal(|| None::<String>);
@@ -983,7 +984,67 @@ pub fn ResponseViewer(
                     },
                     RespTab::Timeline => rsx! {
                         div { class: "timeline-pane",
-                            p { class: "hint", "Timing phases approximated from total / TTFB (reqwest blocking)." }
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;",
+                                p { class: "hint", style: "margin: 0;", "Timing phases approximated from total / TTFB (reqwest blocking)." }
+                                div { style: "display: flex; align-items: center; gap: 6px;",
+                                    if let Some(msg) = har_feedback() {
+                                        span { class: "hint", "{msg}" }
+                                    }
+                                    button {
+                                        class: "btn btn-ghost btn-sm",
+                                        title: "Copy sanitized HAR 1.2 JSON to clipboard",
+                                        onclick: {
+                                            let draft_clone = draft.clone();
+                                            let resp_clone = resp.clone();
+                                            move |_| {
+                                                let har = crate::core::export_har_entry(
+                                                    draft_clone.as_ref(),
+                                                    &resp_clone,
+                                                    true,
+                                                );
+                                                if let Ok(js_val) = serde_json::to_string(&har) {
+                                                    let _ = document::eval(&format!(
+                                                        "navigator.clipboard.writeText({js_val});"
+                                                    ));
+                                                    har_feedback.set(Some("HAR copied (sanitized)".into()));
+                                                }
+                                            }
+                                        },
+                                        "Copy HAR"
+                                    }
+                                    button {
+                                        class: "btn btn-ghost btn-sm",
+                                        title: "Save sanitized HAR 1.2 file",
+                                        onclick: {
+                                            let draft_clone = draft.clone();
+                                            let resp_clone = resp.clone();
+                                            move |_| {
+                                                let har = crate::core::export_har_entry(
+                                                    draft_clone.as_ref(),
+                                                    &resp_clone,
+                                                    true,
+                                                );
+                                                if let Some(path) = rfd::FileDialog::new()
+                                                    .add_filter("HAR", &["har", "json"])
+                                                    .set_file_name("blitz-timeline.har")
+                                                    .save_file()
+                                                {
+                                                    match std::fs::write(&path, har) {
+                                                        Ok(()) => har_feedback.set(Some(format!(
+                                                            "Saved {}",
+                                                            path.file_name()
+                                                                .and_then(|n| n.to_str())
+                                                                .unwrap_or("timeline.har")
+                                                        ))),
+                                                        Err(e) => har_feedback.set(Some(format!("Save error: {e}"))),
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "Export HAR"
+                                    }
+                                }
+                            }
                             {
                                 let t = &resp.timing;
                                 let total = t.total_ms.max(1);

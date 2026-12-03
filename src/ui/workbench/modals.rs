@@ -469,20 +469,89 @@ pub fn VarsPage(st: WorkbenchState) -> Element {
                     }
 
                     div { class: "vars-section",
-                        h4 { "Vault (Hardware & Local Secrets)" }
+                        h4 { "Vault (OS Keychain & Local Secrets)" }
                         p { class: "vars-section-desc",
-                            "Sensitive credentials (passwords, tokens, private keys) stored in vault.json or OS Keychain. NEVER committed to Git or pushed to remotes. Reference via {{vault:key}} or blitz.vault.get('key')."
+                            "Sensitive credentials (passwords, tokens, private keys). Reference via {{vault:key}} or blitz.vault.get('key')."
                         }
-                        MapVarEditor {
-                            rows: sorted_map_rows(&vars().vault.entries),
-                            on_change: move |rows: Vec<(String, String)>| {
-                                let mut v = vars();
-                                v.vault.entries = rows_to_map(rows);
-                                if let Ok(store) = JsonStore::open_default() {
-                                    let _ = v.vault.save(store.root());
+                        {
+                            let kc_available = crate::secrets::os_keychain_available();
+                            let kc_rows = if kc_available {
+                                let store = crate::secrets::open_default_store();
+                                vars().vault.keychain_rows(&*store)
+                            } else {
+                                Vec::new()
+                            };
+                            let has_local_entries = !vars().vault.entries.is_empty();
+                            rsx! {
+                                if kc_available {
+                                    div { class: "vars-kc-bar", style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;",
+                                        span { class: "hint", "OS Keychain active — secrets stored in system keychain (excluded from vault.json)" }
+                                        if has_local_entries {
+                                            button {
+                                                class: "btn btn-ghost btn-sm",
+                                                onclick: move |_| {
+                                                    let store = crate::secrets::open_default_store();
+                                                    let mut v = vars();
+                                                    if v.vault.migrate_entries_to_keychain(&*store).is_ok() {
+                                                        if let Ok(js) = JsonStore::open_default() {
+                                                            let _ = v.vault.save(js.root());
+                                                        }
+                                                        vars.set(v);
+                                                    }
+                                                },
+                                                "Move Local → Keychain"
+                                            }
+                                        }
+                                    }
+                                    MapVarEditor {
+                                        rows: kc_rows,
+                                        on_change: move |rows: Vec<(String, String)>| {
+                                            let store = crate::secrets::open_default_store();
+                                            let mut v = vars();
+                                            let next_keys: std::collections::BTreeSet<String> = rows
+                                                .iter()
+                                                .map(|(k, _)| k.trim().to_string())
+                                                .filter(|k| !k.is_empty())
+                                                .collect();
+                                            let removed: Vec<String> = v
+                                                .vault
+                                                .keychain_keys
+                                                .difference(&next_keys)
+                                                .cloned()
+                                                .collect();
+                                            for rk in removed {
+                                                let _ = v.vault.delete_from_keychain(&*store, &rk);
+                                            }
+                                            for (k, val) in rows {
+                                                let trimmed = k.trim();
+                                                if !trimmed.is_empty() {
+                                                    let _ = v.vault.store_in_keychain(&*store, trimmed, &val);
+                                                }
+                                            }
+                                            if let Ok(js) = JsonStore::open_default() {
+                                                let _ = v.vault.save(js.root());
+                                            }
+                                            vars.set(v);
+                                        },
+                                    }
                                 }
-                                vars.set(v);
-                            },
+                                if !kc_available || has_local_entries {
+                                    if kc_available {
+                                        p { class: "hint", style: "margin-top: 10px;", "Local File (vault.json)" }
+                                    }
+                                    MapVarEditor {
+                                        rows: sorted_map_rows(&vars().vault.entries),
+                                        on_change: move |rows: Vec<(String, String)>| {
+                                            let mut v = vars();
+                                            v.vault.entries = rows_to_map(rows);
+                                            if let Ok(store) = JsonStore::open_default() {
+                                                let _ = v.vault.save(store.root());
+                                            }
+                                            vars.set(v);
+                                        },
+                                    }
+                                }
+                            }
                         }
                     }
 

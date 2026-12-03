@@ -86,6 +86,30 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.35",
+        date: "2026-12-03",
+        headline: "OAuth2 PKCE & Device Code, OS Keychain Vault, HAR Export & Bug Fixes",
+        summary: "Added OAuth2 PKCE (S256), Device Code flow & auto-refresh, OS Keychain vault backing, HAR 1.2 Timeline export, and fixed query param duplication, variable-field caret drift, and Arch Linux libxdo startup.",
+        sections: &[
+            ReleaseSection {
+                title: "Auth, Vault & Sharing",
+                items: &[
+                    "OAuth2 PKCE (S256), Device Authorization (Device Code) flow, expiry tracking, and automatic token refresh before send",
+                    "OS Keychain vault backing in Vars -> Vault with one-click Local -> Keychain migration",
+                    "Copy HAR and Export HAR (1.2) in Response -> Timeline with sensitive auth/cookie headers redacted",
+                ],
+            },
+            ReleaseSection {
+                title: "Bug Fixes (#4, #5, #6)",
+                items: &[
+                    "Fixed duplicated query parameters when sending requests after URL <-> Params sync (#6)",
+                    "Aligned {{variable}} highlight mirror and input typography/padding + scroll sync so the caret tracks text accurately (#5)",
+                    "Replaced hard libxdo.so.3 linkage on Linux with runtime dlopen shim supporting libxdo.so.4 (Arch Linux), libxdo.so.3, or Wayland-only systems (#4)",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.34",
         date: "2026-12-02",
         headline: "Browser-Style Tab & Navigation Shortcuts",

@@ -368,6 +368,15 @@ fn inject_auth(draft: &mut RequestDraft, log: &mut Vec<String>) {
             log.push("auth: digest — will challenge/respond after 401".into());
         }
         AuthType::Oauth2 => {
+            if crate::core::oauth::is_token_expired(&draft.auth.oauth2, 30)
+                && (!draft.auth.oauth2.refresh_token.trim().is_empty()
+                    || draft.auth.oauth2.grant == crate::core::OAuth2Grant::ClientCredentials)
+            {
+                match crate::core::oauth::refresh_oauth2_token(&mut draft.auth.oauth2) {
+                    Ok(()) => log.push("auth: oauth2 token auto-refreshed".into()),
+                    Err(e) => log.push(format!("auth: oauth2 auto-refresh failed ({e})")),
+                }
+            }
             let token = if !draft.auth.oauth2.access_token.is_empty() {
                 draft.auth.oauth2.access_token.clone()
             } else {
@@ -429,21 +438,64 @@ fn build_url(draft: &RequestDraft) -> Result<String, SendError> {
     // Substitute path variables (e.g. :cabinetID -> 123)
     url = crate::core::substitute_path_params(&url, &draft.path_params);
 
-    let enabled: Vec<_> = draft
+    let has_named_params = draft.params.iter().any(|p| !p.key.is_empty());
+    if !has_named_params {
+        return Ok(url);
+    }
+
+    // Separate fragment first (#hash must come after query string per RFC 3986)
+    let (base_no_frag, fragment) = match url.split_once('#') {
+        Some((b, f)) => (b.to_string(), Some(f.to_string())),
+        None => (url, None),
+    };
+
+    let enabled: Vec<&KeyValue> = draft
         .params
         .iter()
         .filter(|p| p.enabled && !p.key.is_empty())
         .collect();
 
-    if !enabled.is_empty() {
-        // Separate fragment if present (#hash must come after query string per RFC 3986)
-        let (base, fragment) = match url.split_once('#') {
-            Some((b, f)) => (b.to_string(), Some(f.to_string())),
-            None => (url, None),
+    let (mut url_base, params_to_append): (String, Vec<&KeyValue>) =
+        if let Some((path_part, existing_qs)) = base_no_frag.split_once('?') {
+            let existing_pairs: Vec<(&str, &str)> = existing_qs
+                .split('&')
+                .filter(|s| !s.is_empty())
+                .map(|part| part.split_once('=').unwrap_or((part, "")))
+                .collect();
+
+            let all_in_draft = !existing_pairs.is_empty()
+                && existing_pairs.iter().all(|(ek, _)| {
+                    draft
+                        .params
+                        .iter()
+                        .any(|p| !p.key.is_empty() && (p.key == *ek || urlencoding_encode(&p.key) == *ek))
+                });
+
+            if all_in_draft {
+                // `draft.url` already mirrors `draft.params` from UI sync; rebuild cleanly so
+                // disabled rows are omitted and multi-value keys aren't duplicated.
+                (path_part.to_string(), enabled)
+            } else {
+                // `draft.url` contains extra query params not tracked in `draft.params`.
+                // Append only enabled params whose (key, value) isn't already present.
+                let missing = enabled
+                    .into_iter()
+                    .filter(|p| {
+                        let enc_k = urlencoding_encode(&p.key);
+                        let enc_v = urlencoding_encode(&p.value);
+                        !existing_pairs.iter().any(|(ek, ev)| {
+                            (*ek == p.key || *ek == enc_k) && (*ev == p.value || *ev == enc_v)
+                        })
+                    })
+                    .collect();
+                (base_no_frag, missing)
+            }
+        } else {
+            (base_no_frag, enabled)
         };
 
-        let mut url_base = base;
-        let query: String = enabled
+    if !params_to_append.is_empty() {
+        let query: String = params_to_append
             .iter()
             .map(|p| {
                 format!(
@@ -463,14 +515,13 @@ fn build_url(draft: &RequestDraft) -> Result<String, SendError> {
             url_base.push('?');
         }
         url_base.push_str(&query);
-
-        if let Some(f) = fragment {
-            url_base.push('#');
-            url_base.push_str(&f);
-        }
-        url = url_base;
     }
-    Ok(url)
+
+    if let Some(f) = fragment {
+        url_base.push('#');
+        url_base.push_str(&f);
+    }
+    Ok(url_base)
 }
 
 fn urlencoding_encode(s: &str) -> String {
@@ -1789,6 +1840,73 @@ mod tests {
         };
         d3.params.push(KeyValue::new("limit", "10"));
         assert_eq!(build_url(&d3).unwrap(), "https://api.com/items?sort=desc&limit=10");
+    }
+
+    #[test]
+    fn build_url_deduplicates_synced_query_params() {
+        // 1. UI-synced URL + matching params row -> sent once (GitHub issue #6)
+        let d1 = RequestDraft {
+            url: "https://example.com/api/endpoint/?test_random_param_name_unique=123".into(),
+            params: vec![KeyValue::new("test_random_param_name_unique", "123")],
+            ..Default::default()
+        };
+        assert_eq!(
+            build_url(&d1).unwrap(),
+            "https://example.com/api/endpoint/?test_random_param_name_unique=123"
+        );
+
+        // 2. Intentional multi-value keys in both URL and params -> preserved, not doubled
+        let d2 = RequestDraft {
+            url: "https://api.com/items?tag=a&tag=b".into(),
+            params: vec![KeyValue::new("tag", "a"), KeyValue::new("tag", "b")],
+            ..Default::default()
+        };
+        assert_eq!(build_url(&d2).unwrap(), "https://api.com/items?tag=a&tag=b");
+
+        // 3. Disabled param removed when URL still carried it; all disabled strips query string
+        let d3 = RequestDraft {
+            url: "https://api.com/items?a=1&b=2".into(),
+            params: vec![
+                KeyValue::new("a", "1"),
+                KeyValue {
+                    key: "b".into(),
+                    value: "2".into(),
+                    enabled: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(build_url(&d3).unwrap(), "https://api.com/items?a=1");
+
+        let d3_none = RequestDraft {
+            url: "https://api.com/items?a=1".into(),
+            params: vec![KeyValue {
+                key: "a".into(),
+                value: "1".into(),
+                enabled: false,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(build_url(&d3_none).unwrap(), "https://api.com/items");
+
+        // 4. Partial overlap: URL has untracked param + tracked param -> keeps untracked, avoids dup
+        let d4 = RequestDraft {
+            url: "https://api.com/items?sort=desc&limit=10".into(),
+            params: vec![KeyValue::new("limit", "10"), KeyValue::new("page", "2")],
+            ..Default::default()
+        };
+        assert_eq!(
+            build_url(&d4).unwrap(),
+            "https://api.com/items?sort=desc&limit=10&page=2"
+        );
+
+        // 5. Fragment + synced param -> fragment preserved, param sent once
+        let d5 = RequestDraft {
+            url: "https://api.com/items?a=1#sec".into(),
+            params: vec![KeyValue::new("a", "1")],
+            ..Default::default()
+        };
+        assert_eq!(build_url(&d5).unwrap(), "https://api.com/items?a=1#sec");
     }
 
     #[test]

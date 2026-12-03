@@ -36,7 +36,6 @@ jobs:
             build-essential \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
-            libxdo-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
@@ -74,7 +73,7 @@ jobs:
       - name: Cache cargo registry and build
         uses: swatinem/rust-cache@v2
 
-      # wry (Dioxus desktop): GTK + WebKit; muda/tray-icon also link libxdo (Copy/Paste menu shortcuts).
+      # wry (Dioxus desktop): GTK + WebKit; patches/libxdo loads libxdo via dlopen (no libxdo-dev).
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
@@ -83,13 +82,20 @@ jobs:
             build-essential \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
-            libxdo-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
 
       - name: cargo build --release
         run: cargo build --release --locked
+
+      - name: Verify Linux binary has no DT_NEEDED libxdo dependency
+        if: runner.os == 'Linux'
+        run: |
+          if readelf -d target/release/blitz | grep -qi "libxdo"; then
+            echo "ERROR: Linux blitz binary must not have a DT_NEEDED entry for libxdo" >&2
+            exit 1
+          fi
 
       - name: cargo test
         run: cargo test --release --locked

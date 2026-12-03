@@ -1283,6 +1283,7 @@ mod multi_user_tests {
                 redirect_uri: "http://127.0.0.1:8765/cb".into(),
                 access_token: "LIVE_ACCESS_TOK".into(),
                 refresh_token: "LIVE_REFRESH_TOK".into(),
+                ..Default::default()
             },
             ..Default::default()
         };

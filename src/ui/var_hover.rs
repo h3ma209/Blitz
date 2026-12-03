@@ -229,6 +229,7 @@ pub fn VarHoverInput(
                         let value = value.clone();
                         let vars = vars.clone();
                         spawn(async move {
+                            sync_mirror_scroll(&input_id).await;
                             if let Some((caret, left, top)) = read_field_caret_anchor(&input_id).await {
                                 if var_insert_context(&value, caret).is_some() {
                                     var_suggest.set(VarSuggestMenu::refresh(
@@ -261,6 +262,7 @@ pub fn VarHoverInput(
                                 let vars_for_suggest = vars.clone();
                                 let input_id_for_suggest = input_id.clone();
                                 spawn(async move {
+                                    sync_mirror_scroll(&input_id_for_suggest).await;
                                     if let Some((caret, left, top)) =
                                         read_field_caret_anchor(&input_id_for_suggest).await
                                     {
@@ -276,6 +278,12 @@ pub fn VarHoverInput(
                                             var_suggest.set(None);
                                         }
                                     }
+                                });
+                            }
+                            Key::Home | Key::End | Key::Backspace | Key::Delete => {
+                                let input_id_for_scroll = input_id.clone();
+                                spawn(async move {
+                                    sync_mirror_scroll(&input_id_for_scroll).await;
                                 });
                             }
                             _ => {}
@@ -594,8 +602,12 @@ async fn sync_mirror_scroll(input_id: &str) {
         const host = el.closest('.var-highlight-host');
         const mirror = host && host.querySelector('.var-highlight-mirror');
         if (mirror) {{
-            mirror.scrollLeft = el.scrollLeft || 0;
-            mirror.scrollTop = el.scrollTop || 0;
+            const sync = () => {{
+                mirror.scrollLeft = el.scrollLeft || 0;
+                mirror.scrollTop = el.scrollTop || 0;
+            }};
+            sync();
+            requestAnimationFrame(sync);
         }}
         return true;
         "#,
@@ -658,4 +670,36 @@ fn parse_index_anchor(v: &serde_json::Value) -> Option<(usize, f64, f64)> {
         .as_f64()
         .or_else(|| arr.get(2)?.as_u64().map(|n| n as f64))?;
     Some((idx, left, top))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn var_highlight_css_pairs_input_and_mirror_metrics() {
+        let css = include_str!("../../assets/styles.css");
+        assert!(
+            css.contains(".var-hover-host.var-highlight-host > input.url-input.var-highlight-input"),
+            "paired (0,4,1) URL selector missing"
+        );
+        assert!(
+            css.contains(".has-url-input > .var-highlight-mirror"),
+            "paired URL mirror selector missing"
+        );
+        assert!(
+            css.contains(".var-hover-host.var-highlight-host > input.kv-var-input.var-highlight-input"),
+            "paired (0,4,1) kv-var-input selector missing"
+        );
+        assert!(
+            css.contains(".var-hover-host.var-highlight-host:has(> .kv-var-input) > .var-highlight-mirror"),
+            "paired kv-var mirror selector missing"
+        );
+        assert!(
+            css.contains("font-variant-ligatures: none;"),
+            "font-variant-ligatures: none missing for var highlight"
+        );
+        assert!(
+            css.contains("text-rendering: auto;"),
+            "text-rendering: auto missing for var highlight"
+        );
+    }
 }

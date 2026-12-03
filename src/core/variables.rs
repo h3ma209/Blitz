@@ -347,7 +347,12 @@ impl VariableContext {
         push_scope(VarResolveScope::Global, &self.global);
         push_scope(VarResolveScope::Local, &self.local);
 
-        for key in self.vault.entries.keys() {
+        for key in self
+            .vault
+            .entries
+            .keys()
+            .chain(self.vault.keychain_keys.iter())
+        {
             if key.is_empty() {
                 continue;
             }
@@ -481,11 +486,12 @@ impl VariableContext {
         }
         if let Some(key) = raw.strip_prefix("vault:") {
             let key = key.trim();
-            let value = self.vault.get(key).unwrap_or("").to_string();
-            let scope = if self.vault.get(key).is_some() {
-                VarResolveScope::Vault
+            let (scope, value) = if let Some(v) = self.vault.get(key) {
+                (VarResolveScope::Vault, v.to_string())
+            } else if self.vault.keychain_keys.contains(key) {
+                (VarResolveScope::Vault, "(stored in OS Keychain)".to_string())
             } else {
-                VarResolveScope::Unresolved
+                (VarResolveScope::Unresolved, String::new())
             };
             return VarHoverInfo {
                 name: key.to_string(),
@@ -613,7 +619,9 @@ impl VariableContext {
             return true;
         }
         let has_non_empty_regular = self.get(trimmed).is_some_and(|v| !v.is_empty());
-        !has_non_empty_regular && self.vault.get(trimmed).is_some()
+        !has_non_empty_regular
+            && (self.vault.get(trimmed).is_some()
+                || self.vault.keychain_keys.contains(trimmed))
     }
 
     /// Resolve all non-vault `{{…}}` variables recursively (path/local/env/collection/global
