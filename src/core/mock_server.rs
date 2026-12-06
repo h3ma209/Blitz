@@ -3,7 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -19,6 +19,19 @@ pub struct MockRoute {
     pub example: SavedExample,
     /// Optional: require request header `name: value` substring match.
     pub match_header: Option<(String, String)>,
+}
+
+/// Optional fault-injection settings for the local mock server.
+#[derive(Debug, Clone, Default)]
+pub struct MockFaultConfig {
+    /// Artificial latency in milliseconds added to every response.
+    pub delay_ms: u64,
+    /// Probability (0.0..=1.0) of injecting an error response instead of the matched example.
+    pub error_rate: f64,
+    /// HTTP status code returned on injected faults (defaults to 503).
+    pub error_status: u16,
+    /// Optional body returned on injected faults.
+    pub error_body: Option<String>,
 }
 
 /// Build routes from all requests that have examples.
@@ -109,6 +122,15 @@ impl MockHandle {
 
 /// Start mock on `127.0.0.1:port` (port 0 = ephemeral). Returns bound port.
 pub fn start_mock(routes: Vec<MockRoute>, port: u16) -> Result<MockHandle, String> {
+    start_mock_with_options(routes, port, MockFaultConfig::default())
+}
+
+/// Start mock on `127.0.0.1:port` with optional fault injection (latency / error rate).
+pub fn start_mock_with_options(
+    routes: Vec<MockRoute>,
+    port: u16,
+    faults: MockFaultConfig,
+) -> Result<MockHandle, String> {
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let addr: SocketAddr = listener.local_addr().map_err(|e| e.to_string())?;
@@ -116,12 +138,14 @@ pub fn start_mock(routes: Vec<MockRoute>, port: u16) -> Result<MockHandle, Strin
     let stop = Arc::new(AtomicBool::new(false));
     let stop_t = stop.clone();
     let routes = Arc::new(Mutex::new(routes));
+    let counter = Arc::new(AtomicU64::new(0));
 
     let join = thread::spawn(move || {
         while !stop_t.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    let _ = handle_conn(&mut stream, &routes);
+                    let seq = counter.fetch_add(1, Ordering::Relaxed);
+                    let _ = handle_conn(&mut stream, &routes, &faults, seq);
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(std::time::Duration::from_millis(50));
@@ -138,7 +162,29 @@ pub fn start_mock(routes: Vec<MockRoute>, port: u16) -> Result<MockHandle, Strin
     })
 }
 
-fn handle_conn(stream: &mut TcpStream, routes: &Arc<Mutex<Vec<MockRoute>>>) -> std::io::Result<()> {
+fn should_inject_fault(error_rate: f64, seq: u64) -> bool {
+    let rate = error_rate.clamp(0.0, 1.0);
+    if rate <= 0.0 {
+        return false;
+    }
+    if rate >= 1.0 {
+        return true;
+    }
+    // SplitMix64 mixing on request sequence for deterministic, dependency-free sampling.
+    let mut x = seq.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    let unit = (x as f64) / (u64::MAX as f64);
+    unit < rate
+}
+
+fn handle_conn(
+    stream: &mut TcpStream,
+    routes: &Arc<Mutex<Vec<MockRoute>>>,
+    faults: &MockFaultConfig,
+    seq: u64,
+) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let mut buf = [0u8; 8192];
     let n = stream.read(&mut buf)?;
@@ -156,6 +202,28 @@ fn handle_conn(stream: &mut TcpStream, routes: &Arc<Mutex<Vec<MockRoute>>>) -> s
             Some((k.trim().to_string(), v.trim().to_string()))
         })
         .collect();
+
+    if faults.delay_ms > 0 {
+        thread::sleep(std::time::Duration::from_millis(faults.delay_ms));
+    }
+
+    if should_inject_fault(faults.error_rate, seq) {
+        let status = if faults.error_status == 0 {
+            503
+        } else {
+            faults.error_status
+        };
+        let body = faults
+            .error_body
+            .as_deref()
+            .unwrap_or("{\"error\":\"injected fault\"}");
+        let response = format!(
+            "HTTP/1.1 {status} Injected Fault\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes())?;
+        return Ok(());
+    }
 
     let routes = routes.lock().unwrap_or_else(|e| e.into_inner());
     let found = routes.iter().find(|r| {
@@ -251,5 +319,44 @@ mod tests {
     fn wildcard_match() {
         assert!(paths_match("/users/:id", "/users/42"));
         assert!(!paths_match("/users/:id", "/users/42/extra"));
+    }
+
+    #[test]
+    fn fault_injection_returns_error_status() {
+        let route = MockRoute {
+            method: HttpMethod::Get,
+            path: "/ping".to_string(),
+            example: SavedExample {
+                id: Uuid::new_v4(),
+                name: "ok".to_string(),
+                status: 200,
+                status_text: "OK".to_string(),
+                headers: vec![],
+                body: "{\"ok\":true}".to_string(),
+            },
+            match_header: None,
+        };
+        let handle = start_mock_with_options(
+            vec![route],
+            0,
+            MockFaultConfig {
+                delay_ms: 10,
+                error_rate: 1.0,
+                error_status: 503,
+                error_body: Some("{\"fault\":true}".to_string()),
+            },
+        )
+        .expect("start mock");
+
+        let mut stream = TcpStream::connect(("127.0.0.1", handle.port)).expect("connect");
+        stream
+            .write_all(b"GET /ping HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("write");
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).expect("read");
+        handle.stop();
+
+        assert!(resp.starts_with("HTTP/1.1 503"));
+        assert!(resp.contains("{\"fault\":true}"));
     }
 }

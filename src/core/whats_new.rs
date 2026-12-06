@@ -86,6 +86,28 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.36",
+        date: "2026-12-06",
+        headline: "MCP Policy Guardrails, Agent Onboarding & Mock Fault Injection",
+        summary: "Added YAML/CLI policy guardrails for the MCP server, `blitz agent init` for repo onboarding, latency/error fault injection in the local mock server, and updated docs/SEO.",
+        sections: &[
+            ReleaseSection {
+                title: "AI Agents & MCP",
+                items: &[
+                    "MCP policy guardrails (.blitz/policy.yaml, BLITZ_MCP_POLICY, and `blitz mcp --read-only`) with host allow/deny lists, method blocks, and tool restrictions",
+                    "New `blitz agent init` command to generate/update AGENTS.md and CLAUDE.md with workspace collections, environment keys, and CLI/MCP quickstart",
+                ],
+            },
+            ReleaseSection {
+                title: "Mock Server & Docs",
+                items: &[
+                    "Added latency (`delay_ms`) and probabilistic error (`error_rate`, `error_status`, `error_body`) fault injection to the local mock server and `blitz_start_mock`",
+                    "Updated web docs, sitemap/robots, and release metadata to v0.2.36",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.35",
         date: "2026-12-03",
         headline: "OAuth2 PKCE & Device Code, OS Keychain Vault, HAR Export & Bug Fixes",

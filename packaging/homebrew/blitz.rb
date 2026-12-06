@@ -2,8 +2,8 @@
 # frozen_string_literal: true
 
 cask "blitz" do
-  version "0.2.35"
-  sha256 "1e4a96c80b14a856dde43fe53aeb1b0a87f8640ed451c3c65bac11e527e42b41"
+  version "0.2.36"
+  sha256 "977c40688abdcaeeaa7ff943b75730a31805de6ff63f3679afc6ae5adbd3537a"
 
   url "https://github.com/h3ma209/Blitz/releases/download/v#{version}/Blitz-macos-arm64.dmg"
   name "Blitz"

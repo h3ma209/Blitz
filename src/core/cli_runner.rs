@@ -20,22 +20,24 @@ pub fn try_run_cli(args: &[String]) -> Option<i32> {
     }
     match args[1].as_str() {
         "mcp" => {
-            if args.len() > 2 {
-                match args[2].as_str() {
-                    "setup" | "install" | "scan" | "add" => {
-                        Some(super::mcp_setup::run_mcp_setup_cli(&args[3..]))
-                    }
-                    "serve" => Some(super::mcp_server::run_stdio_server()),
-                    "help" | "--help" | "-h" => {
-                        print_mcp_help();
-                        Some(0)
-                    }
-                    _ => Some(super::mcp_server::run_stdio_server()),
+            let read_only = args[2..].iter().any(|a| a == "--read-only");
+            if read_only {
+                super::mcp_policy::set_read_only_override(true);
+            }
+            let sub = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            match sub {
+                "setup" | "install" | "scan" | "add" => {
+                    Some(super::mcp_setup::run_mcp_setup_cli(&args[3..]))
                 }
-            } else {
-                Some(super::mcp_server::run_stdio_server())
+                "serve" | "--read-only" | "" => Some(super::mcp_server::run_stdio_server()),
+                "help" | "--help" | "-h" => {
+                    print_mcp_help();
+                    Some(0)
+                }
+                _ => Some(super::mcp_server::run_stdio_server()),
             }
         }
+        "agent" => Some(super::agent_init::run_agent_cli(&args[2..])),
         "run" => Some(run_collection_cli(&args[2..])),
         "help" | "--help" | "-h" => {
             print_help();
@@ -50,8 +52,9 @@ fn print_help() {
         "blitz — local API client\n\n\
          GUI:  blitz\n\
          CLI:  blitz run <collection.json> [--env <environment.json>] [--reporter json|junit] [--out report.xml]\n\
-               blitz mcp\n\
+               blitz mcp [--read-only]\n\
                blitz mcp setup [--all] [--scan]\n\
+               blitz agent init [--target agents|claude|both] [--with-policy]\n\
                blitz help\n\n\
          MCP:  Model Context Protocol server & scanner for Cursor, Claude, Antigravity, Windsurf, VS Code.\n"
     );

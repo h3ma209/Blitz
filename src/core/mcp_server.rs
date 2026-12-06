@@ -28,7 +28,9 @@ use crate::core::impex::{
     export_collection_v21, export_openapi3, import_collection_v21, import_curl, import_har,
     import_openapi3, reconcile_openapi3_collection,
 };
-use crate::core::mock_server::{routes_from_collections, start_mock, MockHandle, MockRoute};
+use crate::core::mock_server::{
+    routes_from_collections, start_mock_with_options, MockFaultConfig, MockHandle, MockRoute,
+};
 use crate::core::perf_runner::run_performance;
 use crate::core::protocols::{
     graphql_ws_subscribe_with_headers, grpc_unary_with_headers, mcp_call_tool, mcp_list_tools,
@@ -835,6 +837,22 @@ fn list_mcp_tools() -> Vec<JsonValue> {
                     "port": {
                         "type": "integer",
                         "description": "Optional port to bind on (e.g. 8080). Defaults to 0 for automatic ephemeral port assignment."
+                    },
+                    "delay_ms": {
+                        "type": "integer",
+                        "description": "Optional artificial latency in milliseconds added to every mock response (default 0)."
+                    },
+                    "error_rate": {
+                        "type": "number",
+                        "description": "Optional fault-injection probability from 0.0 to 1.0 (e.g. 0.3 fails 30% of requests)."
+                    },
+                    "error_status": {
+                        "type": "integer",
+                        "description": "Optional HTTP status code returned on injected faults (default 503)."
+                    },
+                    "error_body": {
+                        "type": "string",
+                        "description": "Optional response body returned on injected faults."
                     }
                 }
             }
@@ -1768,6 +1786,24 @@ fn execute_mcp_tool_with_store(
     args: &JsonValue,
 ) -> Result<String, String> {
     let snapshot = store.load().map_err(|e| format!("Load snapshot: {e}"))?;
+
+    let policy = crate::core::mcp_policy::load_active_policy()?;
+    let resolved_target: Option<(String, String)> = if name == "blitz_send_request" {
+        args.get("request_id")
+            .and_then(|r| r.as_str())
+            .and_then(|req_id_str| {
+                let col_opt = args.get("collection").and_then(|c| c.as_str());
+                find_request_by_id_or_name(&snapshot.collections, req_id_str, col_opt).ok()
+            })
+            .map(|(_, req)| (req.method.as_str().to_string(), req.url.clone()))
+    } else {
+        None
+    };
+    policy.check_tool(
+        name,
+        args,
+        resolved_target.as_ref().map(|(m, u)| (m.as_str(), u.as_str())),
+    )?;
 
     match name {
         "blitz_list_collections" => {
@@ -3117,6 +3153,22 @@ fn execute_mcp_tool_with_store(
         "blitz_start_mock" => {
             let col_name_opt = args.get("collection").and_then(|c| c.as_str());
             let port = args.get("port").and_then(|p| p.as_u64()).unwrap_or(0) as u16;
+            let faults = MockFaultConfig {
+                delay_ms: args.get("delay_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+                error_rate: args
+                    .get("error_rate")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0),
+                error_status: args
+                    .get("error_status")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(503) as u16,
+                error_body: args
+                    .get("error_body")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+            };
 
             let cols: Vec<Collection> = if let Some(col_query) = col_name_opt {
                 let col = snapshot
@@ -3175,7 +3227,8 @@ fn execute_mcp_tool_with_store(
                 }
             }
 
-            let handle = start_mock(routes, port).map_err(|e| format!("Failed to start mock: {e}"))?;
+            let handle = start_mock_with_options(routes, port, faults.clone())
+                .map_err(|e| format!("Failed to start mock: {e}"))?;
             let bound_port = handle.port;
             let mock_url = format!("http://127.0.0.1:{bound_port}");
 
@@ -3188,7 +3241,12 @@ fn execute_mcp_tool_with_store(
                 "port": bound_port,
                 "mock_url": mock_url,
                 "routes_count": route_summaries.len(),
-                "routes": route_summaries
+                "routes": route_summaries,
+                "faults": {
+                    "delay_ms": faults.delay_ms,
+                    "error_rate": faults.error_rate,
+                    "error_status": faults.error_status
+                }
             });
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }

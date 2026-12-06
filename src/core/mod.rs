@@ -3,6 +3,7 @@
 
 #![allow(unused_imports)] // re-exports form public module surface
 
+pub mod agent_init;
 pub mod assertions;
 pub mod assets;
 pub mod auth_extra;
@@ -27,6 +28,7 @@ pub mod json_lint;
 pub mod openapi_watch;
 pub mod json_query;
 pub mod mock_server;
+pub mod mcp_policy;
 pub mod mcp_server;
 pub mod mcp_setup;
 pub mod oauth;
@@ -97,8 +99,8 @@ pub use json_query::{query_json, root_keys, scalar_or_compact_json};
 pub use impex::reconcile_openapi3_collection;
 pub use import_formats::{import_auto_bundle, import_bruno_dir, ImportBundle};
 pub use mock_server::{
-    routes_from_collections, save_example_to_request, start_mock, MockHandle,
-    MockRoute,
+    routes_from_collections, save_example_to_request, start_mock, start_mock_with_options,
+    MockFaultConfig, MockHandle, MockRoute,
 };
 pub use oauth::{fetch_oauth2_token, OAuthError};
 pub use perf_runner::{run_performance, run_performance_with_cancel, PerfReport};
