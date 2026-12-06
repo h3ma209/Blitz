@@ -6,11 +6,10 @@ use crate::core::{
     import_auto_bundle, import_bruno_dir, import_environment_texts,
     interceptor_limits_blurb, open_browser_url, push_history, routes_from_collections,
     start_capture_proxy, start_mock, upsert_environments, HistoryEntry,
-    HttpMethod, ImportBundle, RequestDraft, ThemeSelection, UiSettings, default_zoom_percent,
+    HttpMethod, ImportBundle, RequestDraft, UiSettings, default_zoom_percent,
     HISTORY_MAX,
 };
 use crate::ui::env_selector::EnvSelector;
-use crate::ui::theme_selector::ThemeSelector;
 use crate::ui::workbench::cloud::{
     cloud_clone_or_link, cloud_link_folder, cloud_open_folder, cloud_pull, cloud_push,
     cloud_sync_status, open_team_activity, request_git_switch, switch_to_env, sync_selected_env,
@@ -52,7 +51,6 @@ pub fn TopBar(st: WorkbenchState) -> Element {
     let mut app_settings = st.app_settings;
     let mut show_vars = st.show_vars;
     let mut vars_active_tab = st.vars_active_tab;
-    let show_team = st.show_team;
     let conflict_state = st.conflict_state;
     let cloud_busy = st.cloud_busy;
 
@@ -691,6 +689,31 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                 },
                                 "Reset Zoom (⌘0 · {app_settings().ui.zoom_percent}%)"
                             }
+                            button {
+                                class: "menu-item",
+                                onclick: move |_| {
+                                    view_menu_open.set(false);
+                                    let mut settings_tab = st.settings_tab;
+                                    settings_tab.set(crate::ui::settings_panel::SettingsTab::Appearance);
+                                    st.settings_tab_open.set(true);
+                                    show_vars.set(false);
+                                    show_settings.set(true);
+                                },
+                                "Theme & Appearance…"
+                            }
+                            button {
+                                class: "menu-item",
+                                onclick: move |_| {
+                                    view_menu_open.set(false);
+                                    let mut z = st.zen_mode;
+                                    z.set(!z());
+                                },
+                                if (st.zen_mode)() {
+                                    "Exit Zen Mode (⌘⇧\\)"
+                                } else {
+                                    "Enter Zen Mode (⌘⇧\\)"
+                                }
+                            }
                             div { class: "menu-category-header", "Windows" }
                             button {
                                 class: "menu-item",
@@ -903,6 +926,21 @@ pub fn TopBar(st: WorkbenchState) -> Element {
 
             span { class: "spacer" }
 
+            button {
+                class: "top-search-pill",
+                r#type: "button",
+                title: "Open Command Palette (⌘K)",
+                onclick: move |_| {
+                    let mut p = st.show_palette;
+                    p.set(true);
+                },
+                crate::ui::icons::ActionIcon { name: "search", size: 13 }
+                span { class: "top-search-label", "Search or jump…" }
+                kbd { class: "top-search-kbd", "⌘K" }
+            }
+
+            span { class: "spacer" }
+
             div { class: "top-end",
                 if mock_port().is_some() || proxy_port().is_some() {
                     span { class: "top-live",
@@ -966,16 +1004,6 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                 }
                 div { class: "top-nav-cluster",
                     button {
-                        class: if show_team() { "top-icon top-icon-only top-icon-on" } else { "top-icon top-icon-only" },
-                        title: "Team collaboration · Members, recent git commits & edited files",
-                        aria_label: "Team collaboration",
-                        disabled: cloud_busy(),
-                        onclick: move |_| {
-                            open_team_activity(st, true);
-                        },
-                        crate::ui::icons::ActionIcon { name: "branch", size: 17 }
-                    }
-                    button {
                         class: if show_vars() { "top-icon top-icon-on" } else { "top-icon" },
                         title: "Variables (environment, collection, global, vault; local stays on this machine)",
                         onclick: move |_| {
@@ -988,7 +1016,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                 show_vars.set(true);
                             }
                         },
-                        crate::ui::icons::ActionIcon { name: "braces", size: 17 }
+                        crate::ui::icons::ActionIcon { name: "braces", size: 16 }
                         span { "Vars" }
                     }
                 }
@@ -1021,20 +1049,6 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                 }
                 span { class: "top-nav-divider", aria_hidden: "true" }
                 div { class: "top-nav-cluster",
-                    ThemeSelector {
-                        theme: app_settings().ui.theme,
-                        custom_themes: app_settings().ui.custom_themes,
-                        active_custom_theme_id: app_settings().ui.active_custom_theme_id,
-                        on_change: move |sel: ThemeSelection| {
-                            st.apply_theme_selection(sel);
-                        },
-                        on_import_vscode: move |_| {
-                            st.import_vscode_theme_dialog();
-                        },
-                        on_delete_custom: move |id: String| {
-                            st.remove_custom_theme_by_id(&id);
-                        },
-                    }
                 if let Some(upd) = available_update() {
                     div { class: "update-pill-group",
                         button {

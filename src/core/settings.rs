@@ -56,7 +56,7 @@ pub struct ClientCertSettings {
 }
 
 fn default_ui_font_size_px() -> u32 {
-    15
+    13
 }
 
 fn default_input_font_size_px() -> u32 {
@@ -64,7 +64,7 @@ fn default_input_font_size_px() -> u32 {
 }
 
 fn default_editor_font_size_px() -> u32 {
-    16
+    14
 }
 
 fn default_response_font_size_px() -> u32 {
@@ -482,7 +482,7 @@ impl UiSettings {
     pub const CONSOLE_MAX_PX: u32 = 420;
     pub const TOOLBAR_MIN_PX: u32 = 34;
     pub const TOOLBAR_MAX_PX: u32 = 56;
-    pub const DEFAULT_TOOLBAR_HEIGHT_PX: u32 = 46;
+    pub const DEFAULT_TOOLBAR_HEIGHT_PX: u32 = 40;
     pub const SPLASH_MIN_MS: u32 = 0;
     pub const SPLASH_MAX_MS: u32 = 2_000;
     pub const ZOOM_MIN_PERCENT: u32 = 50;
@@ -890,8 +890,8 @@ mod tests {
     #[test]
     fn ui_defaults_and_clamp() {
         let ui = UiSettings::default();
-        assert_eq!(ui.ui_font_size_px, 15);
-        assert_eq!(ui.editor_font_size_px, 16);
+        assert_eq!(ui.ui_font_size_px, 13);
+        assert_eq!(ui.editor_font_size_px, 14);
         assert_eq!(ui.theme, UiTheme::Spotify);
         assert_eq!(ui.sidebar_width_px, 268);
         assert_eq!(ui.request_pane_height_px, 0);
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(ui.zoom_percent, 100);
         assert!(ui.history_collapsed);
         assert!(ui.console_log_error_payloads);
-        assert_eq!(ui.toolbar_height_px, 46);
+        assert_eq!(ui.toolbar_height_px, 40);
         assert_eq!(UiSettings::clamp_toolbar_height(20), 34);
         assert_eq!(UiSettings::clamp_toolbar_height(100), 56);
         assert_eq!(UiSettings::clamp_zoom_percent(20), 50);

@@ -30,6 +30,7 @@ pub fn pick_vscode_theme_files() -> Option<(Vec<CustomTheme>, Vec<String>)> {
 }
 
 /// Compact theme icon button with popup picker (built-in + imported VS Code themes) for top bar.
+#[allow(dead_code)]
 #[component]
 pub fn ThemeSelector(
     theme: UiTheme,

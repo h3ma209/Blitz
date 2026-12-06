@@ -2064,6 +2064,9 @@ pub fn Workbench() -> Element {
         if is_resizing_pane {
             classes.push("pane-resizing-v");
         }
+        if (st.zen_mode)() {
+            classes.push("zen-mode");
+        }
         classes.join(" ")
     };
     let workbench_class = {
@@ -2073,6 +2076,9 @@ pub fn Workbench() -> Element {
         }
         if is_resizing_pane {
             classes.push("pane-resizing-v");
+        }
+        if (st.zen_mode)() {
+            classes.push("zen-mode");
         }
         classes.join(" ")
     };
@@ -2372,6 +2378,12 @@ pub fn Workbench() -> Element {
                         evt.prevent_default();
                         console_open.set(!console_open());
                     }
+                    Key::Character(ref c)
+                        if meta && shift && !alt && (c == "\\" || c == "|") =>
+                    {
+                        evt.prevent_default();
+                        st.zen_mode.set(!(st.zen_mode)());
+                    }
                     Key::Character(c) if meta && shift && c.eq_ignore_ascii_case("v") => {
                         evt.prevent_default();
                         let parent = active_collection_id();
@@ -2520,6 +2532,8 @@ pub fn Workbench() -> Element {
                             show_settings.set(false);
                         } else if editing_collection_id().is_some() {
                             editing_collection_id.set(None);
+                        } else if (st.zen_mode)() {
+                            st.zen_mode.set(false);
                         } else {
                             closed = false;
                         }
@@ -2869,6 +2883,8 @@ pub fn Workbench() -> Element {
                             show_settings.set(false);
                         } else if editing_collection_id().is_some() {
                             editing_collection_id.set(None);
+                        } else if (st.zen_mode)() {
+                            st.zen_mode.set(false);
                         } else {
                             closed = false;
                         }
@@ -4080,6 +4096,19 @@ pub fn Workbench() -> Element {
             // Out-of-flow portal layer: overlays, backdrops, modals & hidden triggers
             // never enter `.app-shell` CSS grid auto-placement.
             div { class: "app-portal-layer",
+                if (st.zen_mode)() {
+                    button {
+                        class: "zen-exit-pill",
+                        r#type: "button",
+                        title: "Exit Zen Mode (⌘⇧\\ or Esc)",
+                        onclick: move |_| {
+                            let mut z = st.zen_mode;
+                            z.set(false);
+                        },
+                        span { "Exit Zen" }
+                        kbd { "⌘⇧\\" }
+                    }
+                }
                 if top_nav_menus_open {
                     DismissBackdrop {
                         z_index: 900,

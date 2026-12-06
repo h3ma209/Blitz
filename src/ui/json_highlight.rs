@@ -357,6 +357,7 @@ pub fn render_json_value_html(v: &Value, enable_folding: bool) -> String {
 }
 
 /// Pretty-print + wrap tokens in `<span class="json-*">`. Falls back to escaped plain text.
+#[allow(dead_code)]
 pub fn render_json_highlight_html(body: &str) -> String {
     render_json_highlight_html_with_fold(body, true)
 }

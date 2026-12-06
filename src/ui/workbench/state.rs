@@ -219,6 +219,7 @@ pub struct WorkbenchState {
     pub tab_groups_enabled: Signal<bool>,
     pub collapsed_tab_groups: Signal<std::collections::HashSet<String>>,
     pub custom_tab_groups: Signal<HashMap<Uuid, String>>,
+    pub zen_mode: Signal<bool>,
 }
 
 impl WorkbenchState {
@@ -332,6 +333,7 @@ impl WorkbenchState {
             tab_groups_enabled: use_signal(|| false),
             collapsed_tab_groups: use_signal(std::collections::HashSet::<String>::new),
             custom_tab_groups: use_signal(HashMap::<Uuid, String>::new),
+            zen_mode: use_signal(|| false),
         }
     }
 
@@ -632,6 +634,7 @@ impl WorkbenchState {
     }
 
     /// Delete an imported custom theme by ID and persist view settings immediately.
+    #[allow(dead_code)]
     pub fn remove_custom_theme_by_id(&self, id: &str) {
         let mut s = (self.app_settings)();
         let removed_name = s

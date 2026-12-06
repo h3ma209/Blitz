@@ -353,58 +353,58 @@ pub fn RequestBuilder(
                 }
             }
             if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Sse {
-                button {
-                    class: if copied_curl() { "btn btn-ghost btn-copy-curl copied" } else { "btn btn-ghost btn-copy-curl" },
-                    r#type: "button",
-                    style: "font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;",
-                    title: "Copy resolved request as cURL command to clipboard",
-                    onclick: {
-                        let draft_fallback = draft.clone();
-                        let codegen_draft = codegen_draft.clone();
-                        let vars = vars.clone();
-                        move |_| {
-                            let target_draft = codegen_draft.as_ref().unwrap_or(&draft_fallback);
-                            let curl_cmd = crate::core::generate_snippet_resolved(
-                                "cURL",
-                                target_draft,
-                                Some(&vars),
-                            );
-                            let script = format!(
-                                "navigator.clipboard.writeText({});",
-                                serde_json::to_string(&curl_cmd).unwrap_or_else(|_| "\"\"".into())
-                            );
-                            spawn(async move {
-                                let _ = document::eval(&script).await;
-                                tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                                copied_curl.set(false);
-                            });
-                            copied_curl.set(true);
+                div { class: "url-code-split",
+                    button {
+                        class: if copied_curl() { "btn btn-ghost url-code-main copied" } else { "btn btn-ghost url-code-main" },
+                        r#type: "button",
+                        title: "Copy resolved request as cURL command to clipboard",
+                        onclick: {
+                            let draft_fallback = draft.clone();
+                            let codegen_draft = codegen_draft.clone();
+                            let vars = vars.clone();
+                            move |_| {
+                                let target_draft = codegen_draft.as_ref().unwrap_or(&draft_fallback);
+                                let curl_cmd = crate::core::generate_snippet_resolved(
+                                    "cURL",
+                                    target_draft,
+                                    Some(&vars),
+                                );
+                                let script = format!(
+                                    "navigator.clipboard.writeText({});",
+                                    serde_json::to_string(&curl_cmd).unwrap_or_else(|_| "\"\"".into())
+                                );
+                                spawn(async move {
+                                    let _ = document::eval(&script).await;
+                                    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+                                    copied_curl.set(false);
+                                });
+                                copied_curl.set(true);
+                            }
+                        },
+                        if copied_curl() {
+                            super::icons::ActionIcon { name: "check", size: 14 }
+                        } else {
+                            super::icons::ActionIcon { name: "code", size: 14 }
                         }
-                    },
-                    if copied_curl() {
-                        super::icons::ActionIcon { name: "check", size: 15 }
-                        span { "Copied" }
-                    } else {
-                        super::icons::ActionIcon { name: "copy", size: 15 }
-                        span { "cURL" }
                     }
-                }
-                button {
-                    class: "btn btn-ghost",
-                    r#type: "button",
-                    style: "font-family: var(--mono); font-weight: 700; padding: 0 10px;",
-                    title: "Generate Code Snippet (cURL, Python, TS, Rust…)",
-                    onclick: move |_| on_open_code.call(()),
-                    "</>"
+                    button {
+                        class: "btn btn-ghost url-code-more",
+                        r#type: "button",
+                        title: "Generate Code Snippet (cURL, Python, TS, Rust…)",
+                        onclick: move |_| on_open_code.call(()),
+                        super::icons::ActionIcon { name: "chevron-down", size: 12 }
+                    }
                 }
             }
             button {
-                class: if is_dirty { "btn btn-save is-dirty" } else { "btn btn-save" },
+                class: if is_dirty { "btn btn-save is-dirty" } else { "btn btn-save btn-save-clean" },
                 r#type: "button",
-                title: "Save request (⌘S)",
+                title: if is_dirty { "Save request (⌘S)" } else { "Saved · ⌘S" },
                 onclick: move |_| on_save.call(()),
-                super::icons::ActionIcon { name: "save", size: 15 }
-                span { "Save" }
+                super::icons::ActionIcon { name: "save", size: 14 }
+                if is_dirty {
+                    span { "Save" }
+                }
             }
             if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Grpc {
                 button {

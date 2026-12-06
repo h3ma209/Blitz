@@ -1,6 +1,6 @@
 [package]
 name = "blitz"
-version = "0.2.36"
+version = "0.2.37"
 edition = "2021"
 description = "Blitz API Client — Local-first API client & 53-tool MCP server in pure Rust"
 license = "MIT"

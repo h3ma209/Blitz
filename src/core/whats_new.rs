@@ -86,6 +86,28 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.37",
+        date: "2026-12-06",
+        headline: "Cleaner Workbench UI, Zen Mode & Cross-OS Dependency Checks",
+        summary: "Decluttered the Response pane and Top/URL bars, added Zen Mode (⌘⇧\\), memoized JSON formatting with debounced search/filter, moved sidebar item actions to right-click, and hardened cross-OS installers.",
+        sections: &[
+            ReleaseSection {
+                title: "UI & Performance",
+                items: &[
+                    "Consolidated Response Body into Pretty/Raw/Preview segmented pills, added tab counts, and moved secondary actions into a compact ⋯ menu",
+                    "Added centered ⌘K search pill in TopBar, compact cURL/code split button and Save indicator in URL bar, and Zen Mode (⌘⇧\\)",
+                    "Memoized Pretty JSON rendering and debounced response search/JSONPath filtering; removed inline sidebar hover buttons in favor of right-click and fixed context menu stacking",
+                ],
+            },
+            ReleaseSection {
+                title: "Installers & Build Tooling",
+                items: &[
+                    "Added cross-OS dependency preflight checks and auto-installers (scripts/check-deps.sh, scripts/check-deps.ps1, install.sh, install.ps1) with structured error logging",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.36",
         date: "2026-12-06",
         headline: "MCP Policy Guardrails, Agent Onboarding & Mock Fault Injection",

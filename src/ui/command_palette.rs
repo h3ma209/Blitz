@@ -19,6 +19,7 @@ pub enum PaletteAction {
     NewTab,
     OpenRunner,
     ToggleConsole,
+    ToggleZenMode,
     OpenVariables,
     OpenVariablesDiff,
     OpenSettings,
@@ -652,6 +653,14 @@ fn build_entries(st: &WorkbenchState) -> (Vec<PaletteEntry>, HashMap<Uuid, Reque
         },
         PaletteEntry {
             category: "Action",
+            title: "Toggle Zen Mode".into(),
+            subtitle: "Hide top bar and sidebar for distraction-free focus".into(),
+            shortcut: Some("⌘⇧\\"),
+            badge: None,
+            action: PaletteAction::ToggleZenMode,
+        },
+        PaletteEntry {
+            category: "Action",
             title: "Manage Environments & Variables".into(),
             subtitle: "Edit environment, collection, global, and vault variables".into(),
             shortcut: None,
@@ -960,6 +969,7 @@ pub fn CommandPalette(
                 st.show_runner.set(true);
             }
             PaletteAction::ToggleConsole => st.console_open.set(!(st.console_open)()),
+            PaletteAction::ToggleZenMode => st.zen_mode.set(!(st.zen_mode)()),
             PaletteAction::OpenVariables => {
                 st.hide_stage_pages();
                 st.vars_active_tab.set(0);

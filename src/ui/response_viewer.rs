@@ -8,17 +8,14 @@ use crate::core::{
     ResponseView, SavedExample,
 };
 use super::json_highlight::{
-    highlight_json_fragment, json_paint_range, render_json_highlight_html,
-    render_json_highlight_html_with_fold, render_json_value_html, should_highlight_json,
-    JSON_PAINT_CAP,
+    highlight_json_fragment, json_paint_range, render_json_highlight_html_with_fold,
+    render_json_value_html, should_highlight_json, JSON_PAINT_CAP,
 };
 use super::loading::SkeletonBars;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RespTab {
-    Pretty,
-    Raw,
-    Preview,
+    Body,
     Headers,
     Cookies,
     Tests,
@@ -27,18 +24,114 @@ enum RespTab {
     Timeline,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BodyMode {
+    Pretty,
+    Raw,
+    Preview,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 enum DiffBaseline {
     PreviousRun,
     Example(Uuid),
 }
 
-fn resp_tab_from_default(tab: DefaultResponseTab) -> RespTab {
+fn resp_tab_from_default(tab: DefaultResponseTab) -> (RespTab, BodyMode) {
     match tab {
-        DefaultResponseTab::Pretty => RespTab::Pretty,
-        DefaultResponseTab::Raw => RespTab::Raw,
-        DefaultResponseTab::Headers => RespTab::Headers,
+        DefaultResponseTab::Pretty => (RespTab::Body, BodyMode::Pretty),
+        DefaultResponseTab::Raw => (RespTab::Body, BodyMode::Raw),
+        DefaultResponseTab::Headers => (RespTab::Headers, BodyMode::Pretty),
     }
+}
+
+#[derive(Default)]
+struct PrettyCache {
+    resp: Option<Arc<ResponseView>>,
+    offset: usize,
+    pretty: String,
+    start: usize,
+    end: usize,
+    total_len: usize,
+    parsed_json: Option<serde_json::Value>,
+    is_json: bool,
+    paged: bool,
+    root_pills: Vec<String>,
+    scalar_root_pairs: Vec<(String, String)>,
+    html_folded: Option<String>,
+    html_plain: Option<String>,
+}
+
+fn ensure_pretty_cache(
+    cache_cell: &std::cell::RefCell<PrettyCache>,
+    resp: &Arc<ResponseView>,
+    offset: usize,
+) {
+    let mut cache = cache_cell.borrow_mut();
+    let same_resp = cache
+        .resp
+        .as_ref()
+        .is_some_and(|prev| Arc::ptr_eq(prev, resp));
+    if same_resp && cache.offset == offset {
+        return;
+    }
+    let (pretty, start, end, total_len, parsed_json) = pretty_body(&resp.body, offset);
+    let paged = start > 0 || end < total_len;
+    let is_json = parsed_json.is_some()
+        || (!paged && should_highlight_json(&resp.body, &resp.headers));
+    let root_pills = parsed_json
+        .as_ref()
+        .map(|v| crate::core::root_keys(v, 6))
+        .unwrap_or_default();
+    let scalar_root_pairs = match parsed_json.as_ref() {
+        Some(serde_json::Value::Object(map)) => map
+            .iter()
+            .filter(|(_, v)| v.is_string() || v.is_number() || v.is_boolean())
+            .take(5)
+            .map(|(k, v)| (k.clone(), crate::core::scalar_or_compact_json(v)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    cache.resp = Some(Arc::clone(resp));
+    cache.offset = offset;
+    cache.pretty = pretty;
+    cache.start = start;
+    cache.end = end;
+    cache.total_len = total_len;
+    cache.parsed_json = parsed_json;
+    cache.is_json = is_json;
+    cache.paged = paged;
+    cache.root_pills = root_pills;
+    cache.scalar_root_pairs = scalar_root_pairs;
+    cache.html_folded = None;
+    cache.html_plain = None;
+}
+
+fn cached_default_json_html(
+    cache_cell: &std::cell::RefCell<PrettyCache>,
+    enable_folding: bool,
+) -> String {
+    let mut cache = cache_cell.borrow_mut();
+    if enable_folding {
+        if let Some(ref html) = cache.html_folded {
+            return html.clone();
+        }
+    } else if let Some(ref html) = cache.html_plain {
+        return html.clone();
+    }
+    let html = if cache.paged {
+        highlight_json_fragment(&cache.pretty)
+    } else if let Some(ref val) = cache.parsed_json {
+        render_json_value_html(val, enable_folding)
+    } else {
+        render_json_highlight_html_with_fold(&cache.pretty, enable_folding)
+    };
+    if enable_folding {
+        cache.html_folded = Some(html.clone());
+    } else {
+        cache.html_plain = Some(html.clone());
+    }
+    html
 }
 
 #[component]
@@ -54,8 +147,12 @@ pub fn ResponseViewer(
     #[props(default)] on_set_variable: EventHandler<(String, String)>,
     #[props(default)] on_apply_fix: EventHandler<DiagnosisFix>,
 ) -> Element {
-    let mut tab = use_signal(|| resp_tab_from_default(default_tab));
+    let (init_tab, init_body_mode) = resp_tab_from_default(default_tab);
+    let mut tab = use_signal(|| init_tab);
+    let mut body_mode = use_signal(|| init_body_mode);
     let mut search_query = use_signal(String::new);
+    let mut debounced_search = use_signal(String::new);
+    let mut search_gen = use_signal(|| 0u64);
     let mut current_match_idx = use_signal(|| 0usize);
     let mut search_open = use_signal(|| false);
     let mut copied_body = use_signal(|| false);
@@ -67,10 +164,15 @@ pub fn ResponseViewer(
     let render_mode = use_signal(|| true);
     let mut diff_baseline = use_signal(|| DiffBaseline::PreviousRun);
     let mut json_filter = use_signal(String::new);
+    let mut debounced_filter = use_signal(String::new);
+    let mut filter_gen = use_signal(|| 0u64);
     let mut filter_open = use_signal(|| false);
+    let mut more_menu_open = use_signal(|| false);
+    let mut show_quick_bind = use_signal(|| false);
     let mut all_collapsed = use_signal(|| false);
     let mut enable_folding = use_signal(|| true);
     let paint_off = use_signal(|| (0usize, 0usize));
+    let pretty_cache = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(PrettyCache::default())));
 
     rsx! {
         section { class: "response-pane",
@@ -111,139 +213,182 @@ pub fn ResponseViewer(
                             span { class: "meta-label", "Size" }
                             span { class: "meta-value", "{resp.size_bytes()} B" }
                         }
-                        button {
-                            class: "btn btn-ghost",
-                            title: "Copy response body to clipboard",
-                            onclick: {
-                                let body = resp.body.clone();
-                                move |_| {
-                                    let script = format!(
-                                        "navigator.clipboard.writeText({});",
-                                        serde_json::to_string(&body).unwrap_or_else(|_| "\"\"".into())
-                                    );
-                                    spawn(async move {
-                                        let _ = document::eval(&script).await;
-                                        tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
-                                        copied_body.set(false);
-                                    });
-                                    copied_body.set(true);
-                                }
-                            },
-                            if copied_body() {
-                                super::icons::ActionIcon { name: "check", size: 15 }
-                                span { "Copied" }
-                            } else {
-                                super::icons::ActionIcon { name: "copy", size: 15 }
-                                span { "Copy" }
-                            }
-                        }
-                        button {
-                            class: "btn btn-ghost",
-                            title: "Save response body to disk",
-                            onclick: {
-                                let body = resp.body.clone();
-                                let status = resp.status;
-                                move |_| {
-                                    let filename = format!("response-{status}.json");
-                                    let script = format!(
-                                        r#"(() => {{
-                                            const blob = new Blob([{}], {{ type: 'application/json' }});
-                                            const url = URL.createObjectURL(blob);
-                                            const a = document.createElement('a');
-                                            a.href = url;
-                                            a.download = {};
-                                            document.body.appendChild(a);
-                                            a.click();
-                                            setTimeout(() => {{
-                                                document.body.removeChild(a);
-                                                URL.revokeObjectURL(url);
-                                            }}, 100);
-                                        }})()"#,
-                                        serde_json::to_string(&body).unwrap_or_else(|_| "\"\"".into()),
-                                        serde_json::to_string(&filename).unwrap_or_else(|_| "\"response.json\"".into())
-                                    );
-                                    spawn(async move {
-                                        let _ = document::eval(&script).await;
-                                    });
-                                }
-                            },
-                            super::icons::ActionIcon { name: "save", size: 15 }
-                            span { "Save" }
-                        }
-                        button {
-                            class: if search_open() { "btn btn-ghost active" } else { "btn btn-ghost" },
-                            title: "Find in response (⌘F)",
-                            onclick: move |_| search_open.set(!search_open()),
-                            super::icons::ActionIcon { name: "search", size: 15 }
-                            span { "Find" }
-                        }
-                        if tab() == RespTab::Pretty && resp.error.is_none() {
+                        div { class: "response-meta-actions",
                             button {
-                                class: if filter_open() || !json_filter().is_empty() { "btn btn-ghost active" } else { "btn btn-ghost" },
-                                title: "Filter response using JSONPath (e.g. $.items[0])",
-                                onclick: move |_| filter_open.set(!filter_open()),
-                                super::icons::ActionIcon { name: "filter", size: 15 }
-                                span { "Filter" }
-                                if !json_filter().is_empty() {
-                                    span { class: "meta-active-badge", "1" }
+                                class: "btn btn-ghost",
+                                title: "Copy response body to clipboard",
+                                onclick: {
+                                    let body = resp.body.clone();
+                                    move |_| {
+                                        let script = format!(
+                                            "navigator.clipboard.writeText({});",
+                                            serde_json::to_string(&body).unwrap_or_else(|_| "\"\"".into())
+                                        );
+                                        spawn(async move {
+                                            let _ = document::eval(&script).await;
+                                            tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+                                            copied_body.set(false);
+                                        });
+                                        copied_body.set(true);
+                                    }
+                                },
+                                if copied_body() {
+                                    super::icons::ActionIcon { name: "check", size: 14 }
+                                    span { "Copied" }
+                                } else {
+                                    super::icons::ActionIcon { name: "copy", size: 14 }
+                                    span { "Copy" }
                                 }
                             }
-                            if enable_folding() {
+                            button {
+                                class: if search_open() { "btn btn-ghost active" } else { "btn btn-ghost" },
+                                title: "Find in response (⌘F)",
+                                onclick: move |_| search_open.set(!search_open()),
+                                super::icons::ActionIcon { name: "search", size: 14 }
+                                span { "Find" }
+                            }
+                            if tab() == RespTab::Body && body_mode() == BodyMode::Pretty && resp.error.is_none() {
                                 button {
-                                    class: "btn btn-ghost",
-                                    title: if all_collapsed() { "Expand all JSON blocks" } else { "Collapse all JSON blocks" },
-                                    onclick: move |_| {
-                                        let next = !all_collapsed();
-                                        all_collapsed.set(next);
-                                        spawn(async move {
-                                            let script = format!(
-                                                "document.querySelectorAll('.response-body-json details.json-fold').forEach(d => d.open = {});",
-                                                !next
-                                            );
-                                            let _ = document::eval(&script).await;
-                                        });
-                                    },
-                                    if all_collapsed() {
-                                        super::icons::ActionIcon { name: "expand", size: 15 }
-                                        span { "Expand" }
-                                    } else {
-                                        super::icons::ActionIcon { name: "fold", size: 15 }
-                                        span { "Collapse" }
+                                    class: if filter_open() || !json_filter().is_empty() { "btn btn-ghost active" } else { "btn btn-ghost" },
+                                    title: "Filter response using JSONPath (e.g. $.items[0])",
+                                    onclick: move |_| filter_open.set(!filter_open()),
+                                    super::icons::ActionIcon { name: "filter", size: 14 }
+                                    span { "Filter" }
+                                    if !json_filter().is_empty() {
+                                        span { class: "meta-active-badge", "1" }
                                     }
                                 }
                             }
-                            button {
-                                class: if enable_folding() { "btn btn-ghost" } else { "btn btn-ghost active" },
-                                title: if enable_folding() { "Disable tree folding (view plain syntax-highlighted JSON)" } else { "Enable interactive tree folding" },
-                                onclick: move |_| enable_folding.set(!enable_folding()),
-                                super::icons::ActionIcon { name: "format", size: 15 }
-                                span { if enable_folding() { "Fold: On" } else { "Fold: Off" } }
+                            if resp.error.is_some() || resp.status >= 400 {
+                                button {
+                                    class: if show_diagnosis() { "btn btn-ghost active response-diagnose-btn" } else { "btn btn-ghost response-diagnose-btn" },
+                                    title: "Diagnose failure & suggest 1-click fixes",
+                                    onclick: move |_| {
+                                        applied_fix_msg.set(None);
+                                        show_diagnosis.set(!show_diagnosis());
+                                    },
+                                    super::icons::ActionIcon { name: "bolt", size: 14 }
+                                    span { "Diagnose" }
+                                }
                             }
-                        }
-                        button {
-                            class: "btn btn-ghost",
-                            title: "Generate Tests from this response: status, content-type, JSON fields, time ceiling. Review them in the Tests tab.",
-                            onclick: move |_| on_auto_assert.call(()),
-                            super::icons::ActionIcon { name: "check", size: 15 }
-                            span { "Auto-assert" }
-                        }
-                        button {
-                            class: "btn btn-ghost",
-                            title: "Save response as mock route example (served by local Mock Server)",
-                            onclick: move |_| on_save_example.call(()),
-                            super::icons::ActionIcon { name: "bolt", size: 15 }
-                            span { "Save to Mock" }
-                        }
-                        if resp.error.is_some() || resp.status >= 400 {
-                            button {
-                                class: if show_diagnosis() { "btn btn-ghost active response-diagnose-btn" } else { "btn btn-ghost response-diagnose-btn" },
-                                title: "Diagnose failure & suggest 1-click fixes",
-                                onclick: move |_| {
-                                    applied_fix_msg.set(None);
-                                    show_diagnosis.set(!show_diagnosis());
-                                },
-                                super::icons::ActionIcon { name: "bolt", size: 15 }
-                                span { "Diagnose & Fix" }
+                            div { class: "response-more-wrap",
+                                button {
+                                    class: if more_menu_open() { "btn btn-ghost active response-more-btn" } else { "btn btn-ghost response-more-btn" },
+                                    title: "More response actions",
+                                    onclick: move |_| more_menu_open.set(!more_menu_open()),
+                                    "⋯"
+                                }
+                                if more_menu_open() {
+                                    super::DismissBackdrop {
+                                        z_index: 900,
+                                        on_dismiss: move |_| more_menu_open.set(false),
+                                    }
+                                    div { class: "response-more-menu",
+                                        button {
+                                            class: "response-more-item",
+                                            r#type: "button",
+                                            onclick: {
+                                                let body = resp.body.clone();
+                                                let status = resp.status;
+                                                move |_| {
+                                                    more_menu_open.set(false);
+                                                    let filename = format!("response-{status}.json");
+                                                    let script = format!(
+                                                        r#"(() => {{
+                                                            const blob = new Blob([{}], {{ type: 'application/json' }});
+                                                            const url = URL.createObjectURL(blob);
+                                                            const a = document.createElement('a');
+                                                            a.href = url;
+                                                            a.download = {};
+                                                            document.body.appendChild(a);
+                                                            a.click();
+                                                            setTimeout(() => {{
+                                                                document.body.removeChild(a);
+                                                                URL.revokeObjectURL(url);
+                                                            }}, 100);
+                                                        }})()"#,
+                                                        serde_json::to_string(&body).unwrap_or_else(|_| "\"\"".into()),
+                                                        serde_json::to_string(&filename).unwrap_or_else(|_| "\"response.json\"".into())
+                                                    );
+                                                    spawn(async move {
+                                                        let _ = document::eval(&script).await;
+                                                    });
+                                                }
+                                            },
+                                            super::icons::ActionIcon { name: "save", size: 14 }
+                                            span { "Save Body to File…" }
+                                        }
+                                        button {
+                                            class: "response-more-item",
+                                            r#type: "button",
+                                            onclick: move |_| {
+                                                more_menu_open.set(false);
+                                                show_quick_bind.set(!show_quick_bind());
+                                            },
+                                            super::icons::ActionIcon { name: "braces", size: 14 }
+                                            span { if show_quick_bind() { "✓ Hide Quick Bind Bar" } else { "Quick → {{var}} Bar" } }
+                                        }
+                                        if tab() == RespTab::Body && body_mode() == BodyMode::Pretty && resp.error.is_none() {
+                                            if enable_folding() {
+                                                button {
+                                                    class: "response-more-item",
+                                                    r#type: "button",
+                                                    onclick: move |_| {
+                                                        more_menu_open.set(false);
+                                                        let next = !all_collapsed();
+                                                        all_collapsed.set(next);
+                                                        spawn(async move {
+                                                            let script = format!(
+                                                                "document.querySelectorAll('.response-body-json details.json-fold').forEach(d => d.open = {});",
+                                                                !next
+                                                            );
+                                                            let _ = document::eval(&script).await;
+                                                        });
+                                                    },
+                                                    if all_collapsed() {
+                                                        super::icons::ActionIcon { name: "expand", size: 14 }
+                                                        span { "Expand All JSON" }
+                                                    } else {
+                                                        super::icons::ActionIcon { name: "fold", size: 14 }
+                                                        span { "Collapse All JSON" }
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                class: "response-more-item",
+                                                r#type: "button",
+                                                onclick: move |_| {
+                                                    more_menu_open.set(false);
+                                                    enable_folding.set(!enable_folding());
+                                                },
+                                                super::icons::ActionIcon { name: "format", size: 14 }
+                                                span { if enable_folding() { "Tree Folding: On" } else { "Tree Folding: Off" } }
+                                            }
+                                        }
+                                        button {
+                                            class: "response-more-item",
+                                            r#type: "button",
+                                            title: "Generate Tests from this response",
+                                            onclick: move |_| {
+                                                more_menu_open.set(false);
+                                                on_auto_assert.call(());
+                                            },
+                                            super::icons::ActionIcon { name: "check", size: 14 }
+                                            span { "Auto-generate Tests" }
+                                        }
+                                        button {
+                                            class: "response-more-item",
+                                            r#type: "button",
+                                            title: "Save response as mock route example",
+                                            onclick: move |_| {
+                                                more_menu_open.set(false);
+                                                on_save_example.call(());
+                                            },
+                                            super::icons::ActionIcon { name: "bolt", size: 14 }
+                                            span { "Save to Mock Server" }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -295,7 +440,8 @@ pub fn ResponseViewer(
 
                 if search_open() {
                     {
-                        let count = count_matches(&resp.body, &search_query());
+                        let active_q = debounced_search();
+                        let count = count_matches(&resp.body, &active_q);
                         rsx! {
                             div { class: "response-search-bar",
                                 input {
@@ -303,8 +449,21 @@ pub fn ResponseViewer(
                                     placeholder: "Search response body…",
                                     value: "{search_query()}",
                                     oninput: move |evt: Event<FormData>| {
-                                        search_query.set(evt.value());
+                                        let val = evt.value();
+                                        search_query.set(val.clone());
                                         current_match_idx.set(0);
+                                        let next_gen = search_gen().wrapping_add(1);
+                                        search_gen.set(next_gen);
+                                        if val.is_empty() {
+                                            debounced_search.set(String::new());
+                                        } else {
+                                            spawn(async move {
+                                                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                                                if *search_gen.peek() == next_gen {
+                                                    debounced_search.set(val);
+                                                }
+                                            });
+                                        }
                                     },
                                     onkeydown: move |evt: KeyboardEvent| {
                                         if evt.key() == Key::Enter && count > 0 {
@@ -316,7 +475,7 @@ pub fn ResponseViewer(
                                         }
                                     },
                                 }
-                                if !search_query().is_empty() {
+                                if !active_q.is_empty() {
                                     if count == 0 {
                                         span { class: "hint", "No matches" }
                                     } else {
@@ -347,6 +506,8 @@ pub fn ResponseViewer(
                                     title: "Close search",
                                     onclick: move |_| {
                                         search_query.set(String::new());
+                                        debounced_search.set(String::new());
+                                        search_gen.set(search_gen().wrapping_add(1));
                                         current_match_idx.set(0);
                                         search_open.set(false);
                                     },
@@ -357,246 +518,366 @@ pub fn ResponseViewer(
                     }
                 }
 
-                div { class: "builder-tabs",
-                    for (label, t) in [
-                        ("Pretty", RespTab::Pretty),
-                        ("Raw", RespTab::Raw),
-                        ("Preview", RespTab::Preview),
-                        ("Headers", RespTab::Headers),
-                        ("Cookies", RespTab::Cookies),
-                        ("Test Results", RespTab::Tests),
-                        ("Diff", RespTab::Diff),
-                        ("Visualize", RespTab::Visualize),
-                        ("Timeline", RespTab::Timeline),
-                    ] {
-                        button {
-                            class: if tab() == t { "builder-tab active" } else { "builder-tab" },
-                            onclick: move |_| tab.set(t),
-                            "{label}"
+                {
+                    let header_count = resp.headers.len();
+                    let cookie_count = resp
+                        .headers
+                        .iter()
+                        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+                        .count();
+                    let test_count = resp.test_results.len();
+                    let has_diff = prev_response.is_some() || !examples.is_empty();
+                    let mut tab_items: Vec<(&'static str, RespTab, usize)> = vec![
+                        ("Body", RespTab::Body, 0),
+                        ("Headers", RespTab::Headers, header_count),
+                        ("Cookies", RespTab::Cookies, cookie_count),
+                        ("Tests", RespTab::Tests, test_count),
+                    ];
+                    if has_diff || tab() == RespTab::Diff {
+                        tab_items.push(("Diff", RespTab::Diff, 0));
+                    }
+                    tab_items.push(("Visualize", RespTab::Visualize, 0));
+                    tab_items.push(("Timeline", RespTab::Timeline, 0));
+
+                    rsx! {
+                        div { class: "response-tabs-row",
+                            div { class: "builder-tabs response-tabs",
+                                for (label, t, badge_count) in tab_items {
+                                    button {
+                                        class: if tab() == t { "builder-tab active" } else { "builder-tab" },
+                                        onclick: move |_| tab.set(t),
+                                        span { "{label}" }
+                                        if badge_count > 0 {
+                                            span { class: "response-tab-badge", "{badge_count}" }
+                                        }
+                                    }
+                                }
+                            }
+                            if tab() == RespTab::Body {
+                                div { class: "body-mode-pills",
+                                    for (mlabel, mode) in [
+                                        ("Pretty", BodyMode::Pretty),
+                                        ("Raw", BodyMode::Raw),
+                                        ("Preview", BodyMode::Preview),
+                                    ] {
+                                        button {
+                                            class: if body_mode() == mode { "body-mode-pill active" } else { "body-mode-pill" },
+                                            r#type: "button",
+                                            onclick: move |_| body_mode.set(mode),
+                                            "{mlabel}"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
                 match tab() {
-                    RespTab::Pretty => {
-                        let paint_key = resp.body.len();
-                        let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
-                        let (pretty, start, end, total_len, parsed_json) =
-                            pretty_body(&resp.body, off);
-                        let paged = start > 0 || end < total_len;
-                        let is_json = parsed_json.is_some()
-                            || (!paged && should_highlight_json(&resp.body, &resp.headers));
+                    RespTab::Body => match body_mode() {
+                        BodyMode::Pretty => {
+                            let paint_key = resp.body.len();
+                            let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
+                            ensure_pretty_cache(&pretty_cache, resp, off);
+                            let (pretty, start, end, total_len, parsed_json, is_json, paged, root_pills, scalar_root_pairs) = {
+                                let c = pretty_cache.borrow();
+                                (
+                                    c.pretty.clone(),
+                                    c.start,
+                                    c.end,
+                                    c.total_len,
+                                    c.parsed_json.clone(),
+                                    c.is_json,
+                                    c.paged,
+                                    c.root_pills.clone(),
+                                    c.scalar_root_pairs.clone(),
+                                )
+                            };
 
-                        let filter_text = json_filter().trim().to_string();
-                        let filter_result = if let (Some(root_val), false) = (&parsed_json, filter_text.is_empty()) {
-                            Some(crate::core::query_json(root_val, &filter_text))
-                        } else {
-                            None
-                        };
+                            let filter_text = debounced_filter().trim().to_string();
+                            let filter_result = if let (Some(root_val), false) = (&parsed_json, filter_text.is_empty()) {
+                                Some(crate::core::query_json(root_val, &filter_text))
+                            } else {
+                                None
+                            };
 
-                        let root_pills = parsed_json.as_ref().map(|v| crate::core::root_keys(v, 6)).unwrap_or_default();
-                        let scalar_root_pairs: Vec<(String, String)> = match parsed_json.as_ref() {
-                            Some(serde_json::Value::Object(map)) => map
-                                .iter()
-                                .filter(|(_, v)| v.is_string() || v.is_number() || v.is_boolean())
-                                .take(5)
-                                .map(|(k, v)| (k.clone(), crate::core::scalar_or_compact_json(v)))
-                                .collect(),
-                            _ => Vec::new(),
-                        };
-
-                        rsx! {
-                            if let Some(msg) = bound_feedback() {
-                                div {
-                                    class: "jsonpath-status status-ok jsonpath-status-row",
-                                    span { "✓ Bound {{{{{msg}}}}} to variables" }
+                            rsx! {
+                                if let Some(msg) = bound_feedback() {
+                                    div {
+                                        class: "jsonpath-status status-ok jsonpath-status-row",
+                                        span { "✓ Bound {{{{{msg}}}}} to variables" }
+                                    }
                                 }
-                            }
-                            if is_json && (filter_open() || !json_filter().is_empty()) {
-                                div { class: "response-jsonpath-bar",
-                                    span { class: "jsonpath-label", "Path" }
-                                    div { class: "jsonpath-input-wrap",
-                                        input {
-                                            class: "jsonpath-input",
-                                            placeholder: "Dot-path / JSONPath (e.g. data.users.0.id, items.length, users.*.email)…",
-                                            value: "{json_filter()}",
-                                            oninput: move |evt: Event<FormData>| json_filter.set(evt.value()),
+                                if is_json && (filter_open() || !json_filter().is_empty()) {
+                                    div { class: "response-jsonpath-bar",
+                                        span { class: "jsonpath-label", "Path" }
+                                        div { class: "jsonpath-input-wrap",
+                                            input {
+                                                class: "jsonpath-input",
+                                                placeholder: "Dot-path / JSONPath (e.g. data.users.0.id, items.length, users.*.email)…",
+                                                value: "{json_filter()}",
+                                                oninput: move |evt: Event<FormData>| {
+                                                    let val = evt.value();
+                                                    json_filter.set(val.clone());
+                                                    let next_gen = filter_gen().wrapping_add(1);
+                                                    filter_gen.set(next_gen);
+                                                    if val.trim().is_empty() {
+                                                        debounced_filter.set(String::new());
+                                                    } else {
+                                                        spawn(async move {
+                                                            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                                                            if *filter_gen.peek() == next_gen {
+                                                                debounced_filter.set(val);
+                                                            }
+                                                        });
+                                                    }
+                                                },
+                                            }
+                                            if !json_filter().is_empty() {
+                                                button {
+                                                    class: "jsonpath-clear-btn",
+                                                    title: "Clear filter",
+                                                    onclick: move |_| {
+                                                        json_filter.set(String::new());
+                                                        debounced_filter.set(String::new());
+                                                        filter_gen.set(filter_gen().wrapping_add(1));
+                                                    },
+                                                    super::icons::ActionIcon { name: "close", size: 13 }
+                                                }
+                                            }
                                         }
-                                        if !json_filter().is_empty() {
-                                            button {
-                                                class: "jsonpath-clear-btn",
-                                                title: "Clear filter",
-                                                onclick: move |_| json_filter.set(String::new()),
-                                                super::icons::ActionIcon { name: "close", size: 13 }
+                                        if !root_pills.is_empty() && json_filter().is_empty() {
+                                            div { class: "jsonpath-pills",
+                                                for (pi, key) in root_pills.into_iter().enumerate() {
+                                                    {
+                                                        let k = key.clone();
+                                                        rsx! {
+                                                            button {
+                                                                key: "{k}-{pi}",
+                                                                class: "jsonpath-pill",
+                                                                title: "Extract .{k}",
+                                                                onclick: move |_| {
+                                                                    json_filter.set(k.clone());
+                                                                    debounced_filter.set(k.clone());
+                                                                    filter_gen.set(filter_gen().wrapping_add(1));
+                                                                },
+                                                                ".{k}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    if !root_pills.is_empty() && json_filter().is_empty() {
+                                } else if show_quick_bind() && is_json && !scalar_root_pairs.is_empty() {
+                                    div {
+                                        class: "response-jsonpath-bar response-jsonpath-bind-bar",
+                                        span { class: "jsonpath-label", "Quick → {{var}}" }
                                         div { class: "jsonpath-pills",
-                                            for (pi, key) in root_pills.into_iter().enumerate() {
+                                            for (si, (k, v)) in scalar_root_pairs.into_iter().enumerate() {
                                                 {
-                                                    let k = key.clone();
+                                                    let key_for_bind = k.clone();
+                                                    let val_for_bind = v.clone();
+                                                    let preview_v: String = v.chars().take(24).collect();
                                                     rsx! {
                                                         button {
-                                                            key: "{k}-{pi}",
+                                                            key: "bind-{key_for_bind}-{si}",
                                                             class: "jsonpath-pill",
-                                                            title: "Extract .{k}",
-                                                            onclick: move |_| json_filter.set(k.clone()),
-                                                            ".{k}"
+                                                            title: "Bind {{{{{key_for_bind}}}}} = {val_for_bind}",
+                                                            onclick: move |_| {
+                                                                on_set_variable.call((key_for_bind.clone(), val_for_bind.clone()));
+                                                                bound_feedback.set(Some(key_for_bind.clone()));
+                                                                spawn(async move {
+                                                                    tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+                                                                    bound_feedback.set(None);
+                                                                });
+                                                            },
+                                                            "+ {{{{{k}}}}} ({preview_v})"
                                                         }
                                                     }
                                                 }
                                             }
                                         }
+                                        button {
+                                            class: "btn btn-ghost btn-sm",
+                                            r#type: "button",
+                                            title: "Hide Quick Bind Bar",
+                                            onclick: move |_| show_quick_bind.set(false),
+                                            super::icons::ActionIcon { name: "close", size: 12 }
+                                        }
                                     }
                                 }
-                            } else if is_json && !scalar_root_pairs.is_empty() {
-                                div {
-                                    class: "response-jsonpath-bar response-jsonpath-bind-bar",
-                                    span { class: "jsonpath-label", "Quick → {{var}}" }
-                                    div { class: "jsonpath-pills",
-                                        for (si, (k, v)) in scalar_root_pairs.into_iter().enumerate() {
-                                            {
-                                                let key_for_bind = k.clone();
-                                                let val_for_bind = v.clone();
-                                                let preview_v: String = v.chars().take(24).collect();
-                                                rsx! {
-                                                    button {
-                                                        key: "bind-{key_for_bind}-{si}",
-                                                        class: "jsonpath-pill",
-                                                        title: "Bind {{{{{key_for_bind}}}}} = {val_for_bind}",
-                                                        onclick: move |_| {
-                                                            on_set_variable.call((key_for_bind.clone(), val_for_bind.clone()));
-                                                            bound_feedback.set(Some(key_for_bind.clone()));
-                                                            spawn(async move {
-                                                                tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
-                                                                bound_feedback.set(None);
-                                                            });
-                                                        },
-                                                        "+ {{{{{k}}}}} ({preview_v})"
+
+                                if let Some(res) = &filter_result {
+                                    match res {
+                                        Ok(val) => {
+                                            let item_count = match val {
+                                                serde_json::Value::Array(a) => format!("{} items", a.len()),
+                                                serde_json::Value::Object(m) => format!("{} keys", m.len()),
+                                                _ => "1 value".to_string(),
+                                            };
+                                            let extracted_raw = crate::core::scalar_or_compact_json(val);
+                                            let suggested_var: String = filter_text
+                                                .rsplit(['.', '['])
+                                                .map(|s| s.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_'))
+                                                .find(|s| !s.is_empty() && s.chars().any(|c| c.is_ascii_alphabetic()))
+                                                .unwrap_or("extracted")
+                                                .to_string();
+                                            let pretty_val = serde_json::to_string_pretty(val).unwrap_or_default();
+                                            let html = render_json_highlight_html_with_fold(&pretty_val, enable_folding());
+                                            let copy_val = extracted_raw.clone();
+                                            let bind_val = extracted_raw;
+                                            let bind_var = suggested_var.clone();
+                                            rsx! {
+                                                div {
+                                                    class: "jsonpath-status status-ok jsonpath-status-row",
+                                                    span { "✓ Matched '{filter_text}' ({item_count})" }
+                                                    div { class: "jsonpath-status-actions",
+                                                        button {
+                                                            class: "btn btn-sm btn-ghost",
+                                                            r#type: "button",
+                                                            title: "Copy extracted value to clipboard",
+                                                            onclick: move |_| {
+                                                                let script = format!(
+                                                                    "navigator.clipboard.writeText({});",
+                                                                    serde_json::to_string(&copy_val).unwrap_or_else(|_| "\"\"".into())
+                                                                );
+                                                                spawn(async move {
+                                                                    let _ = document::eval(&script).await;
+                                                                    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+                                                                    copied_extract.set(false);
+                                                                });
+                                                                copied_extract.set(true);
+                                                            },
+                                                            if copied_extract() {
+                                                                super::icons::ActionIcon { name: "check", size: 13 }
+                                                                span { "Copied" }
+                                                            } else {
+                                                                super::icons::ActionIcon { name: "copy", size: 13 }
+                                                                span { "Copy Value" }
+                                                            }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-sm btn-ghost",
+                                                            r#type: "button",
+                                                            title: "Save extracted value to {{{{{suggested_var}}}}} in active Environment / Variables",
+                                                            onclick: move |_| {
+                                                                on_set_variable.call((bind_var.clone(), bind_val.clone()));
+                                                                bound_feedback.set(Some(bind_var.clone()));
+                                                                spawn(async move {
+                                                                    tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+                                                                    bound_feedback.set(None);
+                                                                });
+                                                            },
+                                                            "→ {{{{{suggested_var}}}}}"
+                                                        }
                                                     }
                                                 }
+                                                pre {
+                                                    class: "response-body response-body-json",
+                                                    dangerous_inner_html: "{html}",
+                                                }
+                                            }
+                                        }
+                                        Err(err) => {
+                                            let html = cached_default_json_html(&pretty_cache, enable_folding());
+                                            rsx! {
+                                                div { class: "jsonpath-status status-err",
+                                                    span { "⚠ {err}" }
+                                                }
+                                                pre {
+                                                    class: "response-body response-body-json",
+                                                    dangerous_inner_html: "{html}",
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    {
+                                        let query = debounced_search();
+                                        if !query.is_empty() {
+                                            let highlighted = highlight_search_matches(&pretty, &query);
+                                            rsx! {
+                                                {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
+                                                pre {
+                                                    class: "response-body",
+                                                    dangerous_inner_html: "{highlighted}",
+                                                }
+                                            }
+                                        } else if is_json {
+                                            let html = cached_default_json_html(&pretty_cache, enable_folding());
+                                            rsx! {
+                                                if paged {
+                                                    {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
+                                                }
+                                                pre {
+                                                    class: "response-body response-body-json",
+                                                    dangerous_inner_html: "{html}",
+                                                }
+                                            }
+                                        } else {
+                                            rsx! {
+                                                if paged {
+                                                    {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
+                                                }
+                                                pre { class: "response-body", "{pretty}" }
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            if let Some(res) = &filter_result {
-                                match res {
-                                    Ok(val) => {
-                                        let item_count = match val {
-                                            serde_json::Value::Array(a) => format!("{} items", a.len()),
-                                            serde_json::Value::Object(m) => format!("{} keys", m.len()),
-                                            _ => "1 value".to_string(),
-                                        };
-                                        let extracted_raw = crate::core::scalar_or_compact_json(val);
-                                        let suggested_var: String = filter_text
-                                            .rsplit(['.', '['])
-                                            .map(|s| s.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_'))
-                                            .find(|s| !s.is_empty() && s.chars().any(|c| c.is_ascii_alphabetic()))
-                                            .unwrap_or("extracted")
-                                            .to_string();
-                                        let pretty_val = serde_json::to_string_pretty(val).unwrap_or_default();
-                                        let html = render_json_highlight_html_with_fold(&pretty_val, enable_folding());
-                                        let copy_val = extracted_raw.clone();
-                                        let bind_val = extracted_raw;
-                                        let bind_var = suggested_var.clone();
-                                        rsx! {
-                                            div {
-                                                class: "jsonpath-status status-ok jsonpath-status-row",
-                                                span { "✓ Matched '{filter_text}' ({item_count})" }
-                                                div { class: "jsonpath-status-actions",
-                                                    button {
-                                                        class: "btn btn-sm btn-ghost",
-                                                        r#type: "button",
-                                                        title: "Copy extracted value to clipboard",
-                                                        onclick: move |_| {
-                                                            let script = format!(
-                                                                "navigator.clipboard.writeText({});",
-                                                                serde_json::to_string(&copy_val).unwrap_or_else(|_| "\"\"".into())
-                                                            );
-                                                            spawn(async move {
-                                                                let _ = document::eval(&script).await;
-                                                                tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                                                                copied_extract.set(false);
-                                                            });
-                                                            copied_extract.set(true);
-                                                        },
-                                                        if copied_extract() {
-                                                            super::icons::ActionIcon { name: "check", size: 13 }
-                                                            span { "Copied" }
-                                                        } else {
-                                                            super::icons::ActionIcon { name: "copy", size: 13 }
-                                                            span { "Copy Value" }
-                                                        }
-                                                    }
-                                                    button {
-                                                        class: "btn btn-sm btn-ghost",
-                                                        r#type: "button",
-                                                        title: "Save extracted value to {{{{{suggested_var}}}}} in active Environment / Variables",
-                                                        onclick: move |_| {
-                                                            on_set_variable.call((bind_var.clone(), bind_val.clone()));
-                                                            bound_feedback.set(Some(bind_var.clone()));
-                                                            spawn(async move {
-                                                                tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
-                                                                bound_feedback.set(None);
-                                                            });
-                                                        },
-                                                        "→ {{{{{suggested_var}}}}}"
-                                                    }
-                                                }
-                                            }
-                                            pre {
-                                                class: "response-body response-body-json",
-                                                dangerous_inner_html: "{html}",
-                                            }
-                                        }
+                        },
+                        BodyMode::Raw => {
+                            let query = debounced_search();
+                            let paint_key = resp.body.len();
+                            let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
+                            let (start, end) = json_paint_range(&resp.body, off);
+                            let slice = &resp.body[start..end];
+                            let paged = start > 0 || end < paint_key;
+                            if !query.is_empty() {
+                                let highlighted = highlight_search_matches(slice, &query);
+                                rsx! {
+                                    if paged {
+                                        {paint_controls(paint_key, paint_key, start, end, paint_off)}
                                     }
-                                    Err(err) => {
-                                        let html = render_json_highlight_html_with_fold(&pretty, enable_folding());
-                                        rsx! {
-                                            div { class: "jsonpath-status status-err",
-                                                span { "⚠ {err}" }
-                                            }
-                                            pre {
-                                                class: "response-body response-body-json",
-                                                dangerous_inner_html: "{html}",
-                                            }
-                                        }
+                                    pre {
+                                        class: "response-body",
+                                        dangerous_inner_html: "{highlighted}",
                                     }
                                 }
                             } else {
+                                rsx! {
+                                    if paged {
+                                        {paint_controls(paint_key, paint_key, start, end, paint_off)}
+                                    }
+                                    pre { class: "response-body",
+                                        if resp.body.is_empty() && resp.error.is_none() {
+                                            "(empty body)"
+                                        } else {
+                                            "{slice}"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        BodyMode::Preview => rsx! {
+                            if looks_like_html(&resp.body) {
+                                div {
+                                    p { class: "hint", "HTML preview (source):" }
+                                    pre { class: "response-body", "{resp.body}" }
+                                }
+                            } else {
+                                p { class: "hint", "Preview is for HTML responses. Showing Pretty instead." }
                                 {
-                                    let query = search_query();
-                                    if !query.is_empty() {
-                                        let highlighted = highlight_search_matches(&pretty, &query);
-                                        rsx! {
-                                            {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
-                                            pre {
-                                                class: "response-body",
-                                                dangerous_inner_html: "{highlighted}",
-                                            }
-                                        }
-                                    } else if paged {
-                                        let html = highlight_json_fragment(&pretty);
-                                        rsx! {
-                                            {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
-                                            pre {
-                                                class: "response-body response-body-json",
-                                                dangerous_inner_html: "{html}",
-                                            }
-                                        }
-                                    } else if let Some(ref val) = parsed_json {
-                                        let html = render_json_value_html(val, enable_folding());
-                                        rsx! {
-                                            pre {
-                                                class: "response-body response-body-json",
-                                                dangerous_inner_html: "{html}",
-                                            }
-                                        }
-                                    } else if is_json {
-                                        let html = render_json_highlight_html_with_fold(&pretty, enable_folding());
+                                    let paint_key = resp.body.len();
+                                    let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
+                                    ensure_pretty_cache(&pretty_cache, resp, off);
+                                    let (pretty, start, end, total_len, is_json, paged) = {
+                                        let c = pretty_cache.borrow();
+                                        (c.pretty.clone(), c.start, c.end, c.total_len, c.is_json, c.paged)
+                                    };
+                                    if !paged && is_json {
+                                        let html = cached_default_json_html(&pretty_cache, true);
                                         rsx! {
                                             pre {
                                                 class: "response-body response-body-json",
@@ -605,83 +886,13 @@ pub fn ResponseViewer(
                                         }
                                     } else {
                                         rsx! {
+                                            {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
                                             pre { class: "response-body", "{pretty}" }
                                         }
                                     }
                                 }
                             }
-                        }
-                    },
-                    RespTab::Raw => {
-                        let query = search_query();
-                        let paint_key = resp.body.len();
-                        let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
-                        let (start, end) = json_paint_range(&resp.body, off);
-                        let slice = &resp.body[start..end];
-                        let paged = start > 0 || end < paint_key;
-                        if !query.is_empty() {
-                            let highlighted = highlight_search_matches(slice, &query);
-                            rsx! {
-                                if paged {
-                                    {paint_controls(paint_key, paint_key, start, end, paint_off)}
-                                }
-                                pre {
-                                    class: "response-body",
-                                    dangerous_inner_html: "{highlighted}",
-                                }
-                            }
-                        } else {
-                            rsx! {
-                                if paged {
-                                    {paint_controls(paint_key, paint_key, start, end, paint_off)}
-                                }
-                                pre { class: "response-body",
-                                    if resp.body.is_empty() && resp.error.is_none() {
-                                        "(empty body)"
-                                    } else {
-                                        "{slice}"
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    RespTab::Preview => rsx! {
-                        if looks_like_html(&resp.body) {
-                            div {
-                                p { class: "hint", "HTML preview (source):" }
-                                pre { class: "response-body", "{resp.body}" }
-                            }
-                        } else {
-                            p { class: "hint", "Preview is for HTML responses. Showing Pretty instead." }
-                            {
-                                let paint_key = resp.body.len();
-                                let off = if paint_off().0 == paint_key { paint_off().1 } else { 0 };
-                                let (pretty, start, end, total_len, parsed_preview) = pretty_body(&resp.body, off);
-                                let full = start == 0 && end == total_len;
-                                if full && parsed_preview.is_some() {
-                                    let html = render_json_value_html(parsed_preview.as_ref().unwrap(), true);
-                                    rsx! {
-                                        pre {
-                                            class: "response-body response-body-json",
-                                            dangerous_inner_html: "{html}",
-                                        }
-                                    }
-                                } else if full && should_highlight_json(&resp.body, &resp.headers) {
-                                    let html = render_json_highlight_html(&pretty);
-                                    rsx! {
-                                        pre {
-                                            class: "response-body response-body-json",
-                                            dangerous_inner_html: "{html}",
-                                        }
-                                    }
-                                } else {
-                                    rsx! {
-                                        {paint_controls(resp.body.len(), total_len, start, end, paint_off)}
-                                        pre { class: "response-body", "{pretty}" }
-                                    }
-                                }
-                            }
-                        }
+                        },
                     },
                     RespTab::Headers => rsx! {
                         div { class: "response-body",

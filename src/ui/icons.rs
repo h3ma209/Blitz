@@ -116,6 +116,7 @@ pub fn ActionIcon(
         "warn" => rsx! { TriangleAlert { size, stroke_width, class: cls, style } },
         "scissors" => rsx! { Scissors { size, stroke_width, class: cls, style } },
         "close" => rsx! { X { size, stroke_width, class: cls, style } },
+        "code" => rsx! { Code { size, stroke_width, class: cls, style } },
         _ => rsx! { Zap { size, stroke_width, class: cls, style } },
     }
 }
