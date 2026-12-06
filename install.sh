@@ -100,15 +100,13 @@ ARCH="$(uname -m)"
 case "$OS" in
   Darwin)
     require_cmd hdiutil
-    if [ "$ARCH" != "arm64" ]; then
-      if ! pkgutil --pkg-info=com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 && ! arch -arm64 /usr/bin/true 2>/dev/null; then
-        echo "Warning: Rosetta 2 is not installed (needed on Intel Macs to run arm64 Blitz)."
-        if confirm_prompt "Install Rosetta 2 now?"; then
-          softwareupdate --install-rosetta --agree-to-license 2>&1 | tee -a "$LOG_FILE" || true
-        else
-          echo "  Run manually later: softwareupdate --install-rosetta --agree-to-license"
-        fi
-      fi
+    if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; then
+      DMG_FILE="Blitz-macos-arm64.dmg"
+    elif [ "$ARCH" = "x86_64" ]; then
+      DMG_FILE="Blitz-macos-x86_64.dmg"
+    else
+      echo "error: Unsupported macOS architecture: $ARCH" >&2
+      exit 1
     fi
 
     if pgrep -x "Blitz" >/dev/null 2>&1; then
@@ -123,7 +121,7 @@ case "$OS" in
     fi
     APP_DEST="${APP_PARENT}/Blitz.app"
 
-    DMG_URL="${BASE_URL}/Blitz-macos-arm64.dmg"
+    DMG_URL="${BASE_URL}/${DMG_FILE}"
     echo "Downloading ${DMG_URL}..."
     curl -fSL --retry 3 --retry-delay 2 --progress-bar -o "${TMP_DIR}/Blitz.dmg" "$DMG_URL" 2>>"$LOG_FILE"
 

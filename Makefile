@@ -184,7 +184,9 @@ install-macos: ## Package Blitz.app into MACOS_APPDIR
 	@echo "  System:  sudo make install-system  → $(MACOS_SYSTEM_APPDIR)/$(APP_NAME).app"
 	@echo "  Note:    CSS/logo are baked into the binary — always reinstall after rebuild."
 
-dmg: build-release ## macOS only: build release and generate Blitz.dmg installer
+dmg: build-release dmg-only ## macOS only: build release and generate Blitz.dmg installer
+
+dmg-only: ## macOS only: package an existing RELEASE_BIN into target/Blitz.dmg
 ifeq ($(UNAME_S),Darwin)
 	@test -f "$(RELEASE_BIN)" || { echo 'error: missing $(RELEASE_BIN)' >&2; exit 1; }
 	@echo "Creating macOS DMG installer..."

@@ -24,6 +24,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+          targets: ${{ matrix.rust_target || '' }}
+        with:
           components: clippy
 
       - name: Cache cargo registry and build
@@ -55,9 +57,17 @@ jobs:
             binary: blitz
             artifact: blitz-linux-x86_64
           - os: macos-latest
-            label: macOS
+            label: macOS (Apple Silicon)
+            rust_target: aarch64-apple-darwin
             binary: blitz
             artifact: blitz-macos-arm64
+            dmg: Blitz-macos-arm64.dmg
+          - os: macos-latest
+            label: macOS (Intel)
+            rust_target: x86_64-apple-darwin
+            binary: blitz
+            artifact: blitz-macos-x86_64
+            dmg: Blitz-macos-x86_64.dmg
           - os: windows-latest
             label: Windows
             binary: blitz.exe
@@ -69,6 +79,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target || '' }}
 
       - name: Cache cargo registry and build
         uses: swatinem/rust-cache@v2
@@ -87,7 +99,12 @@ jobs:
             patchelf
 
       - name: cargo build --release
-        run: cargo build --release --locked
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release --locked
+          fi
 
       - name: Verify Linux binary has no DT_NEEDED libxdo dependency
         if: runner.os == 'Linux'
@@ -98,6 +115,7 @@ jobs:
           fi
 
       - name: cargo test
+        if: matrix.rust_target != 'x86_64-apple-darwin'
         run: cargo test --release --locked
 
       - name: Stage and archive (Linux)
@@ -111,9 +129,10 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
-          make dmg
-          cp target/Blitz.dmg "dist/Blitz-macos-arm64.dmg"
-          cp "target/release/${{ matrix.binary }}" "dist/${{ matrix.binary }}"
+          BIN_PATH="target/${{ matrix.rust_target }}/release/${{ matrix.binary }}"
+          make dmg-only RELEASE_BIN="${BIN_PATH}"
+          cp target/Blitz.dmg "dist/${{ matrix.dmg }}"
+          cp "${BIN_PATH}" "dist/${{ matrix.binary }}"
           tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.binary }}"
 
       - name: Stage and archive (Windows)
@@ -138,7 +157,7 @@ jobs:
           name: ${{ matrix.artifact }}
           path: |
             dist/${{ matrix.artifact }}.tar.gz
-            dist/Blitz-macos-arm64.dmg
+            dist/${{ matrix.dmg }}
 
       - name: Upload artifact (Windows)
         if: runner.os == 'Windows'
@@ -177,6 +196,7 @@ jobs:
 
             #### 📦 Downloads
             - **macOS (Apple Silicon)**: `Blitz-macos-arm64.dmg` or `blitz-macos-arm64.tar.gz`
+            - **macOS (Intel x86_64)**: `Blitz-macos-x86_64.dmg` or `blitz-macos-x86_64.tar.gz`
             - **Linux (x86_64)**: `blitz-linux-x86_64.tar.gz`
             - **Windows (x86_64)**: `blitz-windows-x86_64.zip`
             - **Checksums**: `SHA256SUMS`
