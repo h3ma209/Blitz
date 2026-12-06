@@ -4,24 +4,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Blitz Docs — MCP Tools, Scripting API &amp; CLI Reference</title>
+  <title>Blitz API Client Docs — 53 MCP Tools, Scripting API &amp; CLI</title>
   <meta name="description"
-    content="Reference for Blitz: 42 MCP tools for Cursor/Claude, blitz.* / pm.* sandbox API, headless CLI, Git sync, protocols, and OS keychain vault.">
+    content="Reference for Blitz API Client: 53 MCP tools for Cursor/Claude, blitz.* / pm.* sandbox API, headless CLI, Git sync, protocols, and OS keychain vault.">
   <meta name="keywords"
-    content="blitz docs, blitz documentation, postman alternative docs, mcp tools reference, api testing documentation, rust api client guide">
+    content="blitz api client docs, blitz documentation, postman alternative docs, mcp tools reference, api testing documentation, rust api client guide">
   <meta name="author" content="h3ma209">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://h3ma209.github.io/Blitz/docs.html">
   <link rel="icon" type="image/png" href="logo-64.png">
-  <link rel="stylesheet" href="styles.css">
 
   <!-- Open Graph -->
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://h3ma209.github.io/Blitz/docs.html">
-  <meta property="og:title" content="Blitz Documentation — Complete Reference Guide">
+  <meta property="og:title" content="Blitz API Client Docs — 53 MCP Tools, Scripting API &amp; CLI">
   <meta property="og:description"
-    content="Complete documentation for Blitz: architecture, 8 protocols, scripting sandbox, 42 MCP tools, Git sync, and CLI runner.">
-  <meta property="og:image" content="https://raw.githubusercontent.com/h3ma209/Blitz/master/docs/screenshots/1.landing.png">
+    content="Complete documentation for Blitz API Client: architecture, 8 protocols, scripting sandbox, 53 MCP tools, Git sync, and CLI runner.">
+  <meta property="og:image" content="https://h3ma209.github.io/Blitz/screenshots/1.landing.png">
+  <meta property="og:site_name" content="Blitz API Client">
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://h3ma209.github.io/Blitz/docs.html">
+  <meta name="twitter:title" content="Blitz API Client Docs — 53 MCP Tools, Scripting API &amp; CLI">
+  <meta name="twitter:description"
+    content="Complete documentation for Blitz API Client: 53 MCP tools for Cursor/Claude, scripting sandbox, Git sync, and headless CLI.">
+  <meta name="twitter:image" content="https://h3ma209.github.io/Blitz/screenshots/1.landing.png">
 
   <!-- Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,7 +52,7 @@
       <div class="flex items-center gap-3">
         <a href="index.html" class="flex items-center gap-2 group">
           <img src="logo-64.png" alt="Blitz Logo" class="w-8 h-8 rounded group-hover:scale-105 transition-transform" />
-          <span class="font-extrabold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-spot-bright bg-clip-text text-transparent">Blitz</span>
+          <span class="font-extrabold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-spot-bright bg-clip-text text-transparent">Blitz API</span>
         </a>
         <span class="text-xs px-2 py-0.5 rounded bg-spot-green/10 text-spot-bright border border-spot-green/20 font-mono font-semibold">Docs <span data-gh-version>v0.2.29</span></span>
       </div>
@@ -189,10 +197,10 @@
           <span>🤖</span> Start here: MCP • Scripts • CLI
         </div>
         <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-          Blitz — MCP, Scripting &amp; API Reference
+          Blitz API Client — MCP, Scripting &amp; API Reference
         </h1>
         <p class="text-slate-300 text-base leading-relaxed">
-          <strong>Blitz</strong> ships a <strong>42-tool MCP server</strong> so agents can drive your collections locally, plus a Postman-compatible <strong><code>blitz.*</code></strong> sandbox and headless <strong><code>blitz run</code></strong> for CI. Under the hood: Rust + Dioxus, macOS Keychain secrets, Git sync, and eight wire protocols.
+          <strong>Blitz</strong> ships a <strong>53-tool MCP server</strong> so agents can drive your collections locally, plus a Postman-compatible <strong><code>blitz.*</code></strong> sandbox and headless <strong><code>blitz run</code></strong> for CI. Under the hood: Rust + Dioxus, macOS Keychain secrets, Git sync, and eight wire protocols.
         </p>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
@@ -316,7 +324,7 @@
           <div class="p-5 rounded-xl glass border border-white/10 space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-mono uppercase tracking-wider text-yellow-300 font-bold">Guideflow 3</span>
-              <span class="text-[11px] font-mono text-slate-400">42 MCP Tools</span>
+              <span class="text-[11px] font-mono text-slate-400">53 MCP Tools</span>
             </div>
             <h3 class="text-base font-bold text-white">Connect Your AI Coding Agent</h3>
             <ol class="space-y-2 text-xs text-slate-300 leading-relaxed list-decimal pl-4">

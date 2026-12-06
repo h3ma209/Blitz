@@ -2,7 +2,7 @@
 
 <img src="assets/logo.png" alt="Blitz Logo" width="112" />
 
-# ⚡ Blitz
+# ⚡ Blitz API Client
 
 ### **AI-Native, Local-First API Client Built in Pure Rust**
 
@@ -11,7 +11,7 @@
 <p>
   <a href="https://github.com/h3ma209/Blitz/stargazers"><img src="https://img.shields.io/github/stars/h3ma209/Blitz?style=for-the-badge&logo=github&color=facc15&labelColor=12141a" alt="GitHub Stars"></a>
   <a href="https://github.com/h3ma209/Blitz/releases/latest"><img src="https://img.shields.io/github/v/release/h3ma209/Blitz?include_prereleases&style=for-the-badge&logo=rocket&color=22c55e&labelColor=12141a" alt="Latest Release"></a>
-  <img src="https://img.shields.io/badge/Pure_Rust-Dioxus_0.7-ea580c?style=for-the-badge&logo=rust&labelColor=12141a" alt="Pure Rust + Dioxus">
+  <img src="https://img.shields.io/badge/Pure_Rust-Native_Desktop-ea580c?style=for-the-badge&logo=rust&labelColor=12141a" alt="Pure Rust Native Desktop">
   <img src="https://img.shields.io/badge/MCP_Server-53_AI_Tools-10b981?style=for-the-badge&logo=anthropic&labelColor=12141a" alt="53 MCP Tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge&labelColor=12141a" alt="MIT License"></a>
   <a href="#-sponsor--support-blitz"><img src="https://img.shields.io/badge/Sponsor-SOL_%2F_USDC-9945FF?style=for-the-badge&logo=solana&labelColor=12141a" alt="Sponsor via Solana"></a>
@@ -166,11 +166,17 @@ Unblock-File "$env:LOCALAPPDATA\Blitz\blitz.exe"
 </details>
 
 <details>
-<summary><strong>Linux permission denied</strong> — click to expand</summary>
+<summary><strong>Linux permission denied or missing WebKit / GTK libraries</strong> — click to expand</summary>
 
 ```bash
 chmod +x ~/.local/bin/blitz
 ```
+
+If Blitz fails to start because of missing shared libraries (`libwebkit2gtk-4.1`, `libgtk-3`, `libayatana-appindicator3`, `librsvg2`), the [install script](install.sh) checks and offers to install them automatically. Or install manually:
+
+- **Ubuntu / Debian:** `sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2`
+- **Fedora / RHEL:** `sudo dnf install -y webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 librsvg2`
+- **Arch:** `sudo pacman -S --needed webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg`
 </details>
 
 ---
@@ -233,7 +239,18 @@ Protect sensitive environment secrets and tokens:
 
 ### Prerequisites
 - [Rust Toolchain](https://rustup.rs/) (1.83+)
-- macOS, Linux, or Windows
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+- **Linux:** `webkit2gtk-4.1`, `gtk3`, `ayatana-appindicator3`, `librsvg2`, `pkg-config`, and C/C++ toolchain (`build-essential`)
+- **Windows:** Visual Studio C++ Build Tools (MSVC) and [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+
+Check or auto-install missing build dependencies before compiling:
+```bash
+# macOS / Linux
+./scripts/check-deps.sh --install   # or: make install-deps
+
+# Windows (PowerShell)
+powershell -File scripts/check-deps.ps1 -Install
+```
 
 ### Build and Run from Source
 ```bash
@@ -241,11 +258,14 @@ Protect sensitive environment secrets and tokens:
 git clone https://github.com/h3ma209/Blitz.git
 cd Blitz
 
-# Run debug build
-cargo run
+# Check dependencies & fetch crates
+make deps
+
+# Run debug build (preflight-checks deps automatically)
+make run    # or: cargo run
 
 # Or run optimized release build
-cargo run --release
+make release
 ```
 
 ### Install as Native Desktop App

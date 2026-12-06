@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://h3ma209.github.io/Blitz/sitemap.xml
