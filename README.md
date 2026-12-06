@@ -119,7 +119,7 @@ curl -fsSL https://raw.githubusercontent.com/h3ma209/Blitz/master/install.sh | b
 ```
 *Installs to `%LOCALAPPDATA%\Blitz\blitz.exe`, adds to User PATH, and creates Start Menu shortcut.*
 
-### Homebrew Tap (macOS Apple Silicon)
+### Homebrew Tap (macOS Apple Silicon & Intel)
 ```bash
 brew tap h3ma209/blitz
 brew trust h3ma209/blitz
@@ -133,10 +133,11 @@ Pre-built binaries for macOS, Linux, and Windows are available directly from the
 
 | Platform | Download | Package / Command |
 |---|---|---|
-| **macOS (Apple Silicon)** | [Blitz-macos-arm64.dmg](https://github.com/h3ma209/Blitz/releases/latest) | Drag to Applications |
-| **macOS (Tarball)** | [blitz-macos-arm64.tar.gz](https://github.com/h3ma209/Blitz/releases/latest) | `tar -xzf blitz-macos-arm64.tar.gz` |
-| **Linux (x86_64)** | [blitz-linux-x86_64.tar.gz](https://github.com/h3ma209/Blitz/releases/latest) | `tar -xzf blitz-linux-x86_64.tar.gz` |
-| **Windows (x86_64)** | [blitz-windows-x86_64.zip](https://github.com/h3ma209/Blitz/releases/latest) | Unzip & run `blitz.exe` |
+| **macOS (Apple Silicon)** | [Blitz-macos-arm64.dmg](https://github.com/h3ma209/Blitz/releases/latest/download/Blitz-macos-arm64.dmg) | Drag to Applications |
+| **macOS (Intel x86_64)** | [Blitz-macos-x86_64.dmg](https://github.com/h3ma209/Blitz/releases/latest/download/Blitz-macos-x86_64.dmg) | Drag to Applications |
+| **macOS (CLI Tarballs)** | [arm64](https://github.com/h3ma209/Blitz/releases/latest/download/blitz-macos-arm64.tar.gz) · [x86_64](https://github.com/h3ma209/Blitz/releases/latest/download/blitz-macos-x86_64.tar.gz) | `tar -xzf blitz-macos-*.tar.gz` |
+| **Linux (x86_64)** | [blitz-linux-x86_64.tar.gz](https://github.com/h3ma209/Blitz/releases/latest/download/blitz-linux-x86_64.tar.gz) | `tar -xzf blitz-linux-x86_64.tar.gz` |
+| **Windows (x86_64)** | [blitz-windows-x86_64.zip](https://github.com/h3ma209/Blitz/releases/latest/download/blitz-windows-x86_64.zip) | Unzip & run `blitz.exe` |
 | **Cargo (Any OS)** | Source crate | `cargo install --git https://github.com/h3ma209/Blitz.git` |
 
 ### 🛡️ Install trust & OS prompts
