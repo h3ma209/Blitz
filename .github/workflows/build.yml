@@ -185,6 +185,10 @@ jobs:
             > ```bash
             > xattr -cr /Applications/Blitz.app
             > ```
+            >
+            > **Runtime dependencies**:
+            > - **Linux**: Requires `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libayatana-appindicator3-1`, and `librsvg2-2` (`install.sh` checks & installs these automatically).
+            > - **Windows**: Requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (`install.ps1` checks & installs this automatically).
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}

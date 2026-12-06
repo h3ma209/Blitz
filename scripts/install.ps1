@@ -1,4 +1,4 @@
-# ⚡ Blitz Windows install (run from repo root, or: make install from Git Bash/MSYS)
+﻿# ⚡ Blitz Windows install (run from repo root, or: make install from Git Bash/MSYS)
 # Default: %LOCALAPPDATA%\Blitz\
 # Optional Start Menu shortcut under Programs\Blitz.lnk
 
@@ -38,8 +38,15 @@ if ($Uninstall) {
     exit 0
 }
 
+$CheckDepsScript = Join-Path $RepoRoot "scripts\check-deps.ps1"
 $ReleaseBin = Join-Path $RepoRoot "target\release\$BinName"
 if (-not (Test-Path $ReleaseBin)) {
+    if (Test-Path $CheckDepsScript) {
+        & $CheckDepsScript -Mode build -Quiet
+        if ($LASTEXITCODE -ne 0) {
+            throw "Missing build dependencies. Run: powershell -File scripts\check-deps.ps1 -Install"
+        }
+    }
     Write-Host "Building release..."
     Push-Location $RepoRoot
     try {
@@ -47,6 +54,8 @@ if (-not (Test-Path $ReleaseBin)) {
     } finally {
         Pop-Location
     }
+} elseif (Test-Path $CheckDepsScript) {
+    & $CheckDepsScript -Mode runtime -Quiet
 }
 
 if (-not (Test-Path $ReleaseBin)) {

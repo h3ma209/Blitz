@@ -53,7 +53,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help deps fetch install uninstall install-system dmg \
+.PHONY: help deps fetch check-deps install-deps install uninstall install-system dmg \
 	install-macos install-linux install-windows \
 	uninstall-macos uninstall-linux uninstall-windows \
 	run run-release release build build-release \
@@ -63,7 +63,9 @@ help: ## List available targets
 	@printf '%s\n' \
 		'Targets:' \
 		'  help            Show this help (default)' \
-		'  deps / fetch    rustup check + cargo fetch (no app install)' \
+		'  check-deps      Check OS build/runtime dependencies' \
+		'  install-deps    Check and interactively install missing dependencies' \
+		'  deps / fetch    Check deps + rustup check + cargo fetch' \
 		'  install         Release build + install desktop app (user dirs)' \
 		'  dmg             macOS only: build release and generate portable Blitz.dmg' \
 		'  uninstall       Remove installed app' \
@@ -85,26 +87,38 @@ help: ## List available targets
 		'Overrides: PREFIX=$(PREFIX)  DESTDIR=  MACOS_APPDIR=$(MACOS_APPDIR)' \
 		'' \
 		'Desktop deps (Dioxus WebView):' \
-		'  macOS:   system WebKit (Xcode CLT usually enough)' \
-		'  Linux:   webkit2gtk, gtk3, libxdo-dev, appindicator (see README / CI workflow)' \
-		'  Windows: WebView2 runtime'
+		'  macOS:   Xcode CLT + Rust 1.83+ (system WebKit built-in)' \
+		'  Linux:   webkit2gtk-4.1, gtk3, ayatana-appindicator3, librsvg2 (make install-deps)' \
+		'  Windows: MSVC Build Tools + Rust 1.83+ + WebView2 runtime (make install-deps)'
 
-# --- cargo-only (old `make install` behavior) ---
+# --- dependency checks & cargo fetch ---
 
-deps fetch: ## rustup check + fetch crate deps
-	@command -v $(RUSTUP) >/dev/null 2>&1 || { \
-		echo 'error: rustup not found — install from https://rustup.rs'; >&2; \
-		exit 1; \
-	}
-	@command -v $(CARGO) >/dev/null 2>&1 || { \
-		echo 'error: cargo not found — ensure rustup default toolchain installed' >&2; \
-		exit 1; \
-	}
+check-deps: ## Check OS build/runtime dependencies
+ifeq ($(UNAME_S),Windows_NT)
+	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-deps.ps1 -Mode build
+else
+	@bash scripts/check-deps.sh --build
+endif
+
+install-deps: ## Check and install missing OS build/runtime dependencies
+ifeq ($(UNAME_S),Windows_NT)
+	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-deps.ps1 -Mode build -Install
+else
+	@bash scripts/check-deps.sh --build --install
+endif
+
+check-deps-quiet:
+ifeq ($(UNAME_S),Windows_NT)
+	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-deps.ps1 -Mode build -Quiet
+else
+	@bash scripts/check-deps.sh --build --quiet
+endif
+
+deps fetch: check-deps ## check deps + rustup check + fetch crate deps
 	$(RUSTUP) show
 	$(CARGO) fetch
 	@echo ''
 	@echo 'Deps fetched. Optional: rustup component add rustfmt clippy'
-	@echo 'Dioxus desktop needs a system WebView (see make help).'
 	@echo 'Install the app with: make install'
 
 # --- app install / uninstall ---
@@ -280,18 +294,18 @@ uninstall-windows:
 
 # --- run / build ---
 
-run: ## Dev: cargo run
+run: check-deps-quiet ## Dev: cargo run
 	$(CARGO) run
 
-run-release: ## Release: cargo run --release
+run-release: check-deps-quiet ## Release: cargo run --release
 	$(CARGO) run --release
 
 release: run-release ## Alias → run-release
 
-build: ## Debug: cargo build
+build: check-deps-quiet ## Debug: cargo build
 	$(CARGO) build
 
-build-release: ## Release: cargo build --release
+build-release: check-deps-quiet ## Release: cargo build --release
 	$(CARGO) build --release
 
 test: ## cargo test
