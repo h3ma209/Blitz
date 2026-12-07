@@ -13,10 +13,60 @@ use crate::runtime::pipeline::{send_request_with_options, SendOptions};
 use crate::runtime::runner::{RunnerItemResult, RunnerReport};
 use crate::runtime::runner_export::to_junit_xml;
 
+/// Attach to parent console on Windows release builds (`windows_subsystem = "windows"`)
+/// while preserving any already-redirected stdin/stdout/stderr handles (e.g. `blitz mcp` pipes).
+#[cfg(target_os = "windows")]
+fn attach_parent_console_preserving_stdio() {
+    type Handle = *mut std::ffi::c_void;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const INVALID_HANDLE_VALUE: Handle = (-1isize) as Handle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(nStdHandle: u32) -> Handle;
+        fn SetStdHandle(nStdHandle: u32, hHandle: Handle) -> i32;
+        fn AttachConsole(dwProcessId: u32) -> i32;
+    }
+
+    let is_valid = |h: Handle| !h.is_null() && h != INVALID_HANDLE_VALUE;
+
+    unsafe {
+        let orig_in = GetStdHandle(STD_INPUT_HANDLE);
+        let orig_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        let orig_err = GetStdHandle(STD_ERROR_HANDLE);
+
+        if is_valid(orig_in) && is_valid(orig_out) && is_valid(orig_err) {
+            return;
+        }
+
+        if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            if is_valid(orig_in) {
+                SetStdHandle(STD_INPUT_HANDLE, orig_in);
+            }
+            if is_valid(orig_out) {
+                SetStdHandle(STD_OUTPUT_HANDLE, orig_out);
+            }
+            if is_valid(orig_err) {
+                SetStdHandle(STD_ERROR_HANDLE, orig_err);
+            }
+        }
+    }
+}
+
 /// Parse argv after binary name. Returns Some(exit code) if CLI handled; None → launch GUI.
 pub fn try_run_cli(args: &[String]) -> Option<i32> {
     if args.len() < 2 {
         return None;
+    }
+    #[cfg(target_os = "windows")]
+    if matches!(
+        args[1].as_str(),
+        "mcp" | "agent" | "run" | "help" | "--help" | "-h"
+    ) {
+        attach_parent_console_preserving_stdio();
     }
     match args[1].as_str() {
         "mcp" => {

@@ -86,6 +86,21 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.38",
+        date: "2026-12-07",
+        headline: "Windows GUI Launch Fix (No Extra Console Window)",
+        summary: "Launching Blitz from Windows File Explorer no longer opens a separate black console window, while CLI and MCP commands (`blitz run`, `blitz mcp`) continue to attach cleanly to terminal/stdio streams.",
+        sections: &[
+            ReleaseSection {
+                title: "Windows",
+                items: &[
+                    "Set Windows GUI subsystem on release builds so double-clicking blitz.exe opens only the desktop app",
+                    "Attach to parent console for CLI commands while preserving redirected stdin/stdout/stderr handles for `blitz mcp` and file redirection",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.37",
         date: "2026-12-06",
         headline: "Cleaner Workbench UI, Zen Mode & Cross-OS Dependency Checks",

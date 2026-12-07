@@ -2,6 +2,8 @@
 //! Architecture mirrors design docs: requester workbench UI → runtime send pipeline.
 //! CLI: `blitz run collection.json [--env env.json]`
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use dioxus::desktop::{Config, WindowBuilder};
 use dioxus::prelude::*;
 
