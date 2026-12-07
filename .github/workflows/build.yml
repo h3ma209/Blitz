@@ -97,6 +97,7 @@ jobs:
             patchelf
 
       - name: cargo build --release
+        shell: bash
         run: |
           if [ -n "${{ matrix.rust_target }}" ]; then
             cargo build --release --locked --target "${{ matrix.rust_target }}"
