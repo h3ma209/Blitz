@@ -144,6 +144,8 @@ pub fn start_mock_with_options(
         while !stop_t.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // macOS/BSD accept() inherits O_NONBLOCK from listener; ensure blocking read/write.
+                    let _ = stream.set_nonblocking(false);
                     let seq = counter.fetch_add(1, Ordering::Relaxed);
                     let _ = handle_conn(&mut stream, &routes, &faults, seq);
                 }
@@ -222,6 +224,8 @@ fn handle_conn(
             body.len()
         );
         stream.write_all(response.as_bytes())?;
+        let _ = stream.flush();
+        let _ = stream.shutdown(std::net::Shutdown::Write);
         return Ok(());
     }
 
@@ -269,6 +273,8 @@ fn handle_conn(
         }
     };
     stream.write_all(response.as_bytes())?;
+    let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
     Ok(())
 }
 
