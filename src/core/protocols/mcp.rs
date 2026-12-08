@@ -116,7 +116,7 @@ impl McpSession {
         if command.trim().is_empty() {
             return Err("mcp command empty".into());
         }
-        let mut child = Command::new(command)
+        let mut child = crate::core::background_command(command)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

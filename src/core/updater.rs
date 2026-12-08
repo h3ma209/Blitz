@@ -305,7 +305,9 @@ pub fn open_browser_url(url: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("cmd").args(["/C", "start", url]).spawn();
+        let _ = crate::core::background_command("cmd")
+            .args(["/C", "start", url])
+            .spawn();
     }
 }
 
@@ -597,7 +599,7 @@ fn install_and_restart_windows(installer_path: &Path) -> Result<(), String> {
         ps_single_quote(installer_path),
         ps_single_quote(&stage_dir)
     );
-    let status = std::process::Command::new("powershell.exe")
+    let status = crate::core::background_command("powershell.exe")
         .args(["-NoProfile", "-Command", &ps_cmd])
         .status()
         .map_err(|e| format!("unzip failed: {e}"))?;
@@ -635,7 +637,7 @@ del "%~f0" & exit
 
     std::fs::write(&bat_path, bat_content).map_err(|e| format!("write bat: {e}"))?;
 
-    std::process::Command::new("cmd.exe")
+    crate::core::background_command("cmd.exe")
         .args(["/C", "start", "", path_str(&bat_path)?])
         .spawn()
         .map_err(|e| format!("spawn updater: {e}"))?;

@@ -386,7 +386,7 @@ fn open_browser(url: &str) -> Result<(), OAuthError> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
+        crate::core::background_command("cmd")
             .args(["/C", "start", url])
             .spawn()
             .map_err(|e| OAuthError::Msg(e.to_string()))?;

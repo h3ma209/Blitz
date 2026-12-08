@@ -33,7 +33,7 @@ pub struct SyncResult {
 /// `true` if `git --version` succeeds.
 #[cfg(test)]
 pub fn git_available() -> bool {
-    Command::new("git")
+    crate::core::background_command("git")
         .arg("--version")
         .output()
         .map(|o| o.status.success())
@@ -41,7 +41,7 @@ pub fn git_available() -> bool {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<String, CloudGitError> {
-    let output = Command::new("git")
+    let output = crate::core::background_command("git")
         .args(args)
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -293,7 +293,7 @@ pub fn ensure_clone(remote: &str, path: &Path) -> Result<(), CloudGitError> {
         .and_then(|s| s.to_str())
         .ok_or_else(|| CloudGitError::Cmd("invalid clone path".into()))?;
     // Clone into parent/name
-    let output = Command::new("git")
+    let output = crate::core::background_command("git")
         .args(["clone", "--", remote, name])
         .current_dir(parent)
         .env("GIT_TERMINAL_PROMPT", "0")

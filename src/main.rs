@@ -50,17 +50,49 @@ fn main() {
         None => "⚡ Blitz".to_string(),
     };
 
+    let saved_geom = storage::JsonStore::open_default()
+        .ok()
+        .and_then(|s| s.load_window_geometry());
+
+    let mut wb = WindowBuilder::new()
+        .with_title(window_title)
+        .with_min_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(840.0, 560.0));
+    if let Some(geom) = saved_geom {
+        #[cfg(target_os = "macos")]
+        {
+            wb = wb
+                .with_position(dioxus::desktop::tao::dpi::LogicalPosition::new(
+                    geom.x, geom.y,
+                ))
+                .with_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(
+                    geom.width,
+                    geom.height,
+                ));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            wb = wb
+                .with_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(
+                    geom.x, geom.y,
+                ))
+                .with_inner_size(dioxus::desktop::tao::dpi::PhysicalSize::new(
+                    geom.width,
+                    geom.height,
+                ));
+        }
+        if geom.maximized {
+            wb = wb.with_maximized(true);
+        }
+    } else {
+        wb = wb.with_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(1280.0, 820.0));
+    }
+
     // Title + CSS must not rely on Dioxus.toml / `asset!` alone: those need `dx`
     // (or CARGO_MANIFEST_DIR). Plain cargo + Finder-launched .app gets "Dioxus App"
     // and broken stylesheet URLs otherwise.
     let cfg = Config::new()
         .with_background_color((30, 32, 33, 255))
-        .with_window(
-            WindowBuilder::new()
-                .with_title(window_title)
-                .with_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(1280.0, 820.0))
-                .with_min_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(840.0, 560.0))
-        )
+        .with_window(wb)
         .with_custom_head(format!("<style>{}</style>", brand::STYLES_CSS.as_str()));
 
     #[cfg(not(target_os = "macos"))]

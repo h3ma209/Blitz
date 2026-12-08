@@ -71,6 +71,31 @@ pub struct AppSnapshot {
     pub show_col_vars: bool,
 }
 
+/// Persisted window position and size across launches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub maximized: bool,
+    /// True on macOS (logical points); false on Windows/Linux (physical pixels).
+    #[serde(default)]
+    pub logical: bool,
+}
+
+impl WindowGeometry {
+    pub fn is_sane(&self) -> bool {
+        self.width >= 400
+            && self.height >= 300
+            && self.x > -10_000
+            && self.y > -10_000
+            && self.x < 30_000
+            && self.y < 30_000
+    }
+}
+
 /// Alias so serde still deserializes `collections` as our Collection type.
 pub type CollectionCompat = crate::core::Collection;
 
@@ -179,6 +204,28 @@ impl JsonStore {
 
     pub fn collections_path(&self) -> PathBuf {
         self.root.join("collections.json")
+    }
+
+    fn window_state_path(&self) -> PathBuf {
+        self.root.join("window_state.json")
+    }
+
+    pub fn load_window_geometry(&self) -> Option<WindowGeometry> {
+        let raw = fs::read_to_string(self.window_state_path()).ok()?;
+        let geom: WindowGeometry = serde_json::from_str(&raw).ok()?;
+        if geom.logical == cfg!(target_os = "macos") && geom.is_sane() {
+            Some(geom)
+        } else {
+            None
+        }
+    }
+
+    pub fn save_window_geometry(&self, geom: &WindowGeometry) -> Result<(), StorageError> {
+        if !geom.is_sane() {
+            return Ok(());
+        }
+        let json = serde_json::to_string_pretty(geom)?;
+        Self::publish_files(&[(self.window_state_path(), json)])
     }
 
     pub fn load_collections_from_disk(
@@ -662,5 +709,36 @@ mod tests {
         assert_eq!(fs::read_to_string(sess.join("environments.json")).unwrap(), "[{\"custom\":true}]");
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn window_geometry_roundtrip_and_bounds() {
+        let root = temp_root();
+        let store = JsonStore::open(&root).unwrap();
+        assert!(store.load_window_geometry().is_none());
+
+        let invalid = WindowGeometry {
+            x: -32000,
+            y: -32000,
+            width: 1280,
+            height: 820,
+            maximized: false,
+            logical: cfg!(target_os = "macos"),
+        };
+        store.save_window_geometry(&invalid).unwrap();
+        assert!(store.load_window_geometry().is_none());
+
+        let valid = WindowGeometry {
+            x: 120,
+            y: 90,
+            width: 1400,
+            height: 900,
+            maximized: false,
+            logical: cfg!(target_os = "macos"),
+        };
+        store.save_window_geometry(&valid).unwrap();
+        assert_eq!(store.load_window_geometry(), Some(valid));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

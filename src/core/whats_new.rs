@@ -86,6 +86,21 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.39",
+        date: "2026-12-08",
+        headline: "No Flashing Console Windows on Windows & Window Position Persistence",
+        summary: "Suppressed transient console windows from background CLI tools on Windows and added persistent window position, size, and maximized state across launches.",
+        sections: &[
+            ReleaseSection {
+                title: "Windows & Desktop",
+                items: &[
+                    "Set CREATE_NO_WINDOW on background git, openssl, MCP, and updater child processes on Windows",
+                    "Save and restore window position, size, and maximized state across restarts with off-screen monitor recovery",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.38",
         date: "2026-12-07",
         headline: "Windows GUI Launch Fix (No Extra Console Window)",

@@ -171,3 +171,16 @@ pub use whats_new::{
     fetch_github_release_notes, release_notes, should_open_whats_new, ReleaseEntry,
     ReleaseSection, RemoteReleaseNote,
 };
+
+/// Create a `Command` that suppresses transient console windows on Windows GUI builds.
+pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}

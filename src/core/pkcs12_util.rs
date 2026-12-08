@@ -46,7 +46,7 @@ fn pkcs12_to_pem(der: &[u8], passphrase: &str, src: &str) -> Result<Vec<u8>, Str
     };
     let _ = pass;
 
-    let out = Command::new("openssl")
+    let out = crate::core::background_command("openssl")
         .args([
             "pkcs12",
             "-in",

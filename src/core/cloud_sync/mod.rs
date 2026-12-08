@@ -886,7 +886,7 @@ mod multi_user_tests {
     }
 
     fn git(cwd: &Path, args: &[&str]) -> std::process::Output {
-        Command::new("git")
+        crate::core::background_command("git")
             .args(args)
             .current_dir(cwd)
             .env("GIT_TERMINAL_PROMPT", "0")

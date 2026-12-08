@@ -28,6 +28,7 @@ use crate::core::{
     default_zoom_percent,
 };
 use crate::runtime::{send_request_with_options, SendError, SendOptions};
+use crate::storage::json_store::WindowGeometry;
 use crate::storage::JsonStore;
 use crate::ui::console_panel::ConsolePanel;
 use crate::ui::loading::Spinner;
@@ -128,6 +129,135 @@ pub fn Workbench() -> Element {
     let mut rename_tab_draft = use_signal(String::new);
     let mut tab_ctx_menu = use_signal(|| None::<(Uuid, f64, f64)>);
     let mut zoom_overlay = use_signal(|| None::<(u32, u64)>);
+
+    // Track & persist window position, size, and maximized state across launches.
+    {
+        let desktop = dioxus::desktop::use_window();
+        let initial_geom = JsonStore::open_default()
+            .ok()
+            .and_then(|s| s.load_window_geometry());
+        let last_geom = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(initial_geom)));
+        let last_saved_at = use_hook(|| {
+            std::rc::Rc::new(std::cell::RefCell::new(None::<std::time::Instant>))
+        });
+
+        // If restored position is off-screen (e.g. disconnected monitor), recenter on primary.
+        use_hook(|| {
+            let w = &desktop.window;
+            if let Ok(pos) = w.outer_position() {
+                let monitors: Vec<_> = w.available_monitors().collect();
+                if !monitors.is_empty() {
+                    let px = pos.x + 40;
+                    let py = pos.y + 40;
+                    let visible = monitors.iter().any(|m| {
+                        let mp = m.position();
+                        let ms = m.size();
+                        px >= mp.x
+                            && py >= mp.y
+                            && px < mp.x + ms.width as i32
+                            && py < mp.y + ms.height as i32
+                    });
+                    if !visible {
+                        w.set_outer_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(
+                            80, 80,
+                        ));
+                    }
+                }
+            }
+        });
+
+        let desktop_ev = desktop.clone();
+        dioxus::desktop::use_wry_event_handler(move |event, _| {
+            use dioxus::desktop::tao::event::{Event, WindowEvent};
+
+            let capture = |prev: Option<WindowGeometry>| -> Option<WindowGeometry> {
+                let w = &desktop_ev.window;
+                if w.is_minimized() {
+                    return None;
+                }
+                let maximized = w.is_maximized();
+                if maximized {
+                    return prev.map(|mut g| {
+                        g.maximized = true;
+                        g
+                    });
+                }
+                let pos = w.outer_position().ok()?;
+                #[cfg(target_os = "macos")]
+                let geom = {
+                    let scale = w.scale_factor();
+                    let lpos = pos.to_logical::<i32>(scale);
+                    let lsize = w.outer_size().to_logical::<u32>(scale);
+                    let titlebar_adj = if w.is_decorated() { 28 } else { 0 };
+                    WindowGeometry {
+                        x: lpos.x,
+                        y: lpos.y,
+                        width: lsize.width,
+                        height: lsize.height.saturating_sub(titlebar_adj),
+                        maximized: false,
+                        logical: true,
+                    }
+                };
+                #[cfg(not(target_os = "macos"))]
+                let geom = {
+                    let psize = w.inner_size();
+                    WindowGeometry {
+                        x: pos.x,
+                        y: pos.y,
+                        width: psize.width,
+                        height: psize.height,
+                        maximized: false,
+                        logical: false,
+                    }
+                };
+                geom.is_sane().then_some(geom)
+            };
+
+            let persist = |geom: &WindowGeometry| {
+                if let Ok(store) = JsonStore::open_default() {
+                    let _ = store.save_window_geometry(geom);
+                }
+            };
+
+            match event {
+                Event::WindowEvent {
+                    event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
+                    ..
+                } => {
+                    let prev = *last_geom.borrow();
+                    if let Some(g) = capture(prev) {
+                        *last_geom.borrow_mut() = Some(g);
+                        let now = std::time::Instant::now();
+                        let should_write = last_saved_at
+                            .borrow()
+                            .map(|t| now.duration_since(t) >= Duration::from_millis(500))
+                            .unwrap_or(true);
+                        if should_write {
+                            persist(&g);
+                            *last_saved_at.borrow_mut() = Some(now);
+                        }
+                    }
+                }
+                Event::WindowEvent {
+                    event: WindowEvent::CloseRequested | WindowEvent::Focused(false),
+                    ..
+                } => {
+                    let prev = *last_geom.borrow();
+                    if let Some(g) = capture(prev) {
+                        *last_geom.borrow_mut() = Some(g);
+                        persist(&g);
+                        *last_saved_at.borrow_mut() = Some(std::time::Instant::now());
+                    }
+                }
+                Event::LoopDestroyed => {
+                    if let Some(g) = *last_geom.borrow() {
+                        persist(&g);
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
 
     use_effect(move || {
         if loaded() {
