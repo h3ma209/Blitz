@@ -1630,14 +1630,7 @@ pub fn WorkbenchModals(
                             button {
                                 class: "btn btn-primary",
                                 onclick: move |_| {
-                                    let c = code_for_copy.clone();
-                                    let script = format!(
-                                        "navigator.clipboard.writeText({});",
-                                        serde_json::to_string(&c).unwrap_or_else(|_| "\"\"".into())
-                                    );
-                                    spawn(async move {
-                                        let _ = document::eval(&script).await;
-                                    });
+                                    crate::ui::copy_to_clipboard(&code_for_copy);
                                 },
                                 "Copy to Clipboard"
                             }
@@ -2278,16 +2271,12 @@ pub fn ImpexDialog(
                         r#type: "button",
                         onclick: move |_| {
                             let val = text();
-                            let script = format!(
-                                "navigator.clipboard.writeText({});",
-                                serde_json::to_string(&val).unwrap_or_else(|_| "\"\"".into())
-                            );
+                            crate::ui::copy_to_clipboard(&val);
+                            copied.set(true);
                             spawn(async move {
-                                let _ = document::eval(&script).await;
                                 tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                 copied.set(false);
                             });
-                            copied.set(true);
                         },
                         if copied() {
                             crate::ui::icons::ActionIcon { name: "check", size: 14 }

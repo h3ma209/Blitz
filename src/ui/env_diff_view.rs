@@ -200,16 +200,12 @@ pub fn EnvDiffView(
                             let rep = report.clone();
                             move |_| {
                                 let md = export_diff_markdown(&rep);
-                                let script = format!(
-                                    "navigator.clipboard.writeText({});",
-                                    serde_json::to_string(&md).unwrap_or_else(|_| "\"\"".into())
-                                );
+                                crate::ui::copy_to_clipboard(&md);
+                                copied_report.set(true);
                                 spawn(async move {
-                                    let _ = document::eval(&script).await;
                                     tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
                                     copied_report.set(false);
                                 });
-                                copied_report.set(true);
                             }
                         },
                         if copied_report() {

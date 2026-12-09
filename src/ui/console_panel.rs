@@ -182,16 +182,12 @@ pub fn ConsolePanel(
                                 let txt = copy_text.clone();
                                 move |_| {
                                     if !txt.is_empty() {
-                                        let script = format!(
-                                            "navigator.clipboard.writeText({});",
-                                            serde_json::to_string(&txt).unwrap_or_default()
-                                        );
+                                        crate::ui::copy_to_clipboard(&txt);
+                                        copied.set(true);
                                         spawn(async move {
-                                            let _ = document::eval(&script).await;
                                             tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                             copied.set(false);
                                         });
-                                        copied.set(true);
                                     }
                                 }
                             },

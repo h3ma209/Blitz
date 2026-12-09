@@ -157,8 +157,8 @@ pub use vault::{resolve_vault_key, VaultStore, VAULT_ACCOUNT_ID};
 pub use updater::{
     check_for_updates, current_app_bundle, download_and_verify_update_with_progress,
     install_update_and_restart, is_newer_version, open_browser_url, platform_asset_name,
-    reveal_or_open_installer, verify_sha256_manifest, UpdateInfo, UpdateProgress, UpdateStage,
-    CURRENT_VERSION,
+    random_update_check_delay, reveal_or_open_installer, verify_sha256_manifest, UpdateInfo,
+    UpdateProgress, UpdateStage, CURRENT_VERSION,
 };
 pub use diagnose::{
     apply_diagnosis_fix, diagnose_response, DiagnosisFix, DiagnosisFixAction, DiagnosisReport,

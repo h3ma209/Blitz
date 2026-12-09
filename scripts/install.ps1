@@ -78,9 +78,11 @@ try {
     $Sc.TargetPath = Join-Path $DestRoot $BinName
     $Sc.WorkingDirectory = $DestRoot
     $Sc.Description = "⚡ Blitz — local-first API client"
-    $IconPng = Join-Path $DestRoot "assets\logo.png"
-    if (Test-Path $IconPng) {
-        # .lnk prefers .ico; leave default if no ico
+    $IconIco = Join-Path $DestRoot "assets\icon.ico"
+    if (Test-Path $IconIco) {
+        $Sc.IconLocation = "$IconIco,0"
+    } else {
+        $Sc.IconLocation = "$($Sc.TargetPath),0"
     }
     $Sc.Save()
     Write-Host "Start Menu: $ShortcutPath"

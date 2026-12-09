@@ -86,6 +86,28 @@ pub fn release_notes() -> &'static [ReleaseEntry] {
 
 static RELEASE_NOTES: &[ReleaseEntry] = &[
     ReleaseEntry {
+        version: "0.2.40",
+        date: "2026-12-08",
+        headline: "Windows Icon & Clipboard Fix + Wake-from-Sleep Update Checker",
+        summary: "Embedded the Blitz app icon into Windows executables, fixed all Copy buttons on Windows using native Win32 clipboard, and added randomized background + wake-from-sleep update checks.",
+        sections: &[
+            ReleaseSection {
+                title: "Windows",
+                items: &[
+                    "Embedded multi-size Blitz icon (16/32/48/256px) into blitz.exe and Start Menu shortcuts",
+                    "Fixed Copy response body and all clipboard actions on Windows using native Win32 CF_UNICODETEXT",
+                ],
+            },
+            ReleaseSection {
+                title: "Updates",
+                items: &[
+                    "Check for updates on randomized 3–6 hour intervals during long-running sessions",
+                    "Trigger wall-clock update check on window focus after sleep/hibernate without duplicate modal popups",
+                ],
+            },
+        ],
+    },
+    ReleaseEntry {
         version: "0.2.39",
         date: "2026-12-08",
         headline: "No Flashing Console Windows on Windows & Window Position Persistence",

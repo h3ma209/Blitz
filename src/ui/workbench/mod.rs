@@ -16,7 +16,7 @@ use crate::core::{
     apply_env_var_edit, apply_environment_map, batch_duplicate_across, batch_move_items,
     check_for_updates, delete_needs_confirmation, detect_git_conflicts, duplicate_across,
     export_collection_v21, find_environment, find_request_across, flatten_collections, import_curl,
-    lint_collections, lint_error_count,
+    lint_collections, lint_error_count, random_update_check_delay,
     generate_static_doc_html, generate_swagger_ui_html, grpc_unary_with_headers, insert_item_under,
     is_draft_dirty, is_git_repo, is_rebase_in_progress, load_synced_tree_with_secrets,
     move_item_to, push_console, push_history, remint_pasted_item, remove_across,
@@ -54,6 +54,33 @@ fn tree_item_label(collections: &[Collection], id: Uuid) -> String {
         .find(|r| r.id == id)
         .map(|r| r.name)
         .unwrap_or_else(|| "item".into())
+}
+
+fn apply_auto_update_info(
+    info: crate::core::UpdateInfo,
+    last_notified_ver: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    st: state::WorkbenchState,
+    mut available_update: Signal<Option<crate::core::UpdateInfo>>,
+    mut status_msg: Signal<String>,
+) {
+    if !info.has_update {
+        return;
+    }
+    let is_new = last_notified_ver.borrow().as_deref() != Some(info.latest_version.as_str());
+    if is_new {
+        *last_notified_ver.borrow_mut() = Some(info.latest_version.clone());
+        let msg = format!(
+            "New version v{} available (current v{})",
+            info.latest_version, info.current_version
+        );
+        status_msg.set(msg.clone());
+        st.log_info(msg);
+        available_update.set(Some(info));
+        let mut show_upd = st.show_update_modal;
+        show_upd.set(true);
+    } else {
+        available_update.set(Some(info));
+    }
 }
 
 #[component]
@@ -130,6 +157,16 @@ pub fn Workbench() -> Element {
     let mut tab_ctx_menu = use_signal(|| None::<(Uuid, f64, f64)>);
     let mut zoom_overlay = use_signal(|| None::<(u32, u64)>);
 
+    // Randomized background + wake-from-sleep update check state (wall-clock aware).
+    let next_auto_update_at = use_hook(|| {
+        std::rc::Rc::new(std::cell::RefCell::new(
+            std::time::SystemTime::now() + random_update_check_delay(),
+        ))
+    });
+    let update_check_busy = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    let last_notified_update_ver =
+        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<String>)));
+
     // Track & persist window position, size, and maximized state across launches.
     {
         let desktop = dioxus::desktop::use_window();
@@ -167,6 +204,9 @@ pub fn Workbench() -> Element {
         });
 
         let desktop_ev = desktop.clone();
+        let next_upd_ev = next_auto_update_at.clone();
+        let upd_busy_ev = update_check_busy.clone();
+        let last_ver_ev = last_notified_update_ver.clone();
         dioxus::desktop::use_wry_event_handler(move |event, _| {
             use dioxus::desktop::tao::event::{Event, WindowEvent};
 
@@ -247,6 +287,37 @@ pub fn Workbench() -> Element {
                         *last_geom.borrow_mut() = Some(g);
                         persist(&g);
                         *last_saved_at.borrow_mut() = Some(std::time::Instant::now());
+                    }
+                }
+                Event::WindowEvent {
+                    event: WindowEvent::Focused(true),
+                    ..
+                } => {
+                    let now = std::time::SystemTime::now();
+                    if now >= *next_upd_ev.borrow() && !upd_busy_ev.get() {
+                        *next_upd_ev.borrow_mut() = now + random_update_check_delay();
+                        upd_busy_ev.set(true);
+                        let upd_busy_task = upd_busy_ev.clone();
+                        let last_ver_task = last_ver_ev.clone();
+                        let st_upd = st;
+                        let avail_upd = available_update;
+                        let status_upd = status_msg;
+                        spawn(async move {
+                            let info = tokio::task::spawn_blocking(check_for_updates)
+                                .await
+                                .ok()
+                                .flatten();
+                            upd_busy_task.set(false);
+                            if let Some(info) = info {
+                                apply_auto_update_info(
+                                    info,
+                                    &last_ver_task,
+                                    st_upd,
+                                    avail_upd,
+                                    status_upd,
+                                );
+                            }
+                        });
                     }
                 }
                 Event::LoopDestroyed => {
@@ -336,12 +407,16 @@ pub fn Workbench() -> Element {
                 st_wn.persist_now();
             }
         }
+        let next_upd_boot = next_auto_update_at.clone();
+        let upd_busy_boot = update_check_busy.clone();
+        let last_ver_boot = last_notified_update_ver.clone();
         spawn(async move {
             tokio::time::sleep(Duration::from_millis(splash_hold)).await;
             splash_leaving.set(true);
             tokio::time::sleep(Duration::from_millis(320)).await;
             splash_visible.set(false);
 
+            upd_busy_boot.set(true);
             let mut info = tokio::task::spawn_blocking(check_for_updates)
                 .await
                 .ok()
@@ -353,8 +428,13 @@ pub fn Workbench() -> Element {
                     .ok()
                     .flatten();
             }
+            upd_busy_boot.set(false);
+            *next_upd_boot.borrow_mut() =
+                std::time::SystemTime::now() + random_update_check_delay();
+
             if let Some(info) = info {
                 if info.has_update {
+                    *last_ver_boot.borrow_mut() = Some(info.latest_version.clone());
                     let msg = format!(
                         "New version v{} available (current v{})",
                         info.latest_version, info.current_version
@@ -366,6 +446,25 @@ pub fn Workbench() -> Element {
                     show_upd.set(true);
                 } else {
                     st.log_info(format!("Blitz v{} is up to date", info.current_version));
+                }
+            }
+
+            // Periodic randomized background check for long-running / never-closed sessions.
+            loop {
+                tokio::time::sleep(random_update_check_delay()).await;
+                let now = std::time::SystemTime::now();
+                if now < *next_upd_boot.borrow() || upd_busy_boot.get() {
+                    continue;
+                }
+                *next_upd_boot.borrow_mut() = now + random_update_check_delay();
+                upd_busy_boot.set(true);
+                let info = tokio::task::spawn_blocking(check_for_updates)
+                    .await
+                    .ok()
+                    .flatten();
+                upd_busy_boot.set(false);
+                if let Some(info) = info {
+                    apply_auto_update_info(info, &last_ver_boot, st, available_update, status_msg);
                 }
             }
         });
@@ -3592,14 +3691,7 @@ pub fn Workbench() -> Element {
                                         tab_ctx_menu.set(None);
                                         let tabs = open_tabs();
                                         if let Some(t) = tabs.iter().find(|t| t.id == ctx_tid) {
-                                            let url = t.url.clone();
-                                            let script = format!(
-                                                "navigator.clipboard.writeText({});",
-                                                serde_json::to_string(&url).unwrap_or_else(|_| "\"\"".into())
-                                            );
-                                            spawn(async move {
-                                                let _ = document::eval(&script).await;
-                                            });
+                                            crate::ui::copy_to_clipboard(&t.url);
                                             status_msg.set("URL copied to clipboard".into());
                                         }
                                     },

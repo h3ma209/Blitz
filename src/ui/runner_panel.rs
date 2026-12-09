@@ -1128,14 +1128,8 @@ pub fn RunnerResultsView(
                         title: "Copy Markdown summary for PR / Slack",
                         onclick: move |_| {
                             let md = format_markdown_summary(&col_md, &rep_md);
-                            let js = format!(
-                                "navigator.clipboard.writeText({});",
-                                serde_json::to_string(&md).unwrap_or_else(|_| "\"\"".into())
-                            );
+                            crate::ui::copy_to_clipboard(&md);
                             copied_md.set(true);
-                            spawn(async move {
-                                let _ = document::eval(&js).await;
-                            });
                         },
                         if copied_md() { "✓ Copied MD" } else { "Copy MD" }
                     }

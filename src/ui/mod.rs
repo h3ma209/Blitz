@@ -51,6 +51,90 @@ pub(crate) use code_editor::ScriptCodeEditor;
 pub(crate) use line_comments::CommentableTextarea;
 pub use workbench::Workbench;
 
+/// Copy text to the system clipboard reliably across desktop OSes.
+/// Uses Win32 `CF_UNICODETEXT` directly on Windows (since WebView2 `navigator.clipboard.writeText`
+/// is often blocked in non-HTTPS custom-scheme contexts) and `navigator.clipboard.writeText` elsewhere.
+pub(crate) fn copy_to_clipboard(text: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = copy_text_to_clipboard_windows(text);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let script = format!(
+            "navigator.clipboard.writeText({});",
+            serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
+        );
+        dioxus::prelude::spawn(async move {
+            let _ = dioxus::prelude::document::eval(&script).await;
+        });
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn copy_text_to_clipboard_windows(text: &str) -> bool {
+    use std::ffi::c_void;
+    const CF_UNICODETEXT: u32 = 13;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hWndNewOwner: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(uFormat: u32, hMem: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> *mut c_void;
+        fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(hMem: *mut c_void) -> i32;
+        fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
+    }
+
+    let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_len = utf16.len() * std::mem::size_of::<u16>();
+
+    let mut opened = false;
+    for _ in 0..5 {
+        if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+            opened = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    if !opened {
+        return false;
+    }
+
+    let ok = unsafe {
+        EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+        if hmem.is_null() {
+            false
+        } else {
+            let ptr = GlobalLock(hmem) as *mut u16;
+            if ptr.is_null() {
+                GlobalFree(hmem);
+                false
+            } else {
+                std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+                GlobalUnlock(hmem);
+                if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+                    GlobalFree(hmem);
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+    };
+    unsafe {
+        CloseClipboard();
+    }
+    ok
+}
+
 /// Compute a `[start, end)` visible slice for virtualized lists when `len > threshold`.
 pub(crate) fn list_window(len: usize, anchor: usize, threshold: usize, span: usize) -> (usize, usize) {
     if len <= threshold || span == 0 {

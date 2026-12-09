@@ -267,16 +267,12 @@ pub fn PerformanceModal(
                                     title: "Copy JSON report to clipboard",
                                     onclick: move |_| {
                                         let json_str = serde_json::to_string_pretty(&rep_clone).unwrap_or_default();
-                                        let script = format!(
-                                            "navigator.clipboard.writeText({});",
-                                            serde_json::to_string(&json_str).unwrap_or_else(|_| "\"\"".into())
-                                        );
+                                        crate::ui::copy_to_clipboard(&json_str);
+                                        copied_json.set(true);
                                         spawn(async move {
-                                            let _ = document::eval(&script).await;
                                             tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
                                             copied_json.set(false);
                                         });
-                                        copied_json.set(true);
                                     },
                                     if copied_json() {
                                         ActionIcon { name: "check", size: 14, style: "margin-right: 4px;".to_string() }

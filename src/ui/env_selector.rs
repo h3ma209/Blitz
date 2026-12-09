@@ -159,19 +159,15 @@ pub fn EnvSelector(
                                                                 let key_c = key.clone();
                                                                 let eff_c = eff.clone();
                                                                 move |_| {
-                                                                    let script = format!(
-                                                                        "navigator.clipboard.writeText({});",
-                                                                        serde_json::to_string(&eff_c).unwrap_or_else(|_| "\"\"".into())
-                                                                    );
+                                                                    crate::ui::copy_to_clipboard(&eff_c);
                                                                     let k = key_c.clone();
+                                                                    copied_key.set(Some(key_c.clone()));
                                                                     spawn(async move {
-                                                                        let _ = document::eval(&script).await;
                                                                         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                                                                         if copied_key() == Some(k) {
                                                                             copied_key.set(None);
                                                                         }
                                                                     });
-                                                                    copied_key.set(Some(key_c.clone()));
                                                                 }
                                                             },
                                                             if is_copied { "Copied" } else { "Copy" }
@@ -217,19 +213,15 @@ pub fn EnvSelector(
                                                                     let key_c = format!("global_{key}");
                                                                     let val_c = val.clone();
                                                                     move |_| {
-                                                                        let script = format!(
-                                                                            "navigator.clipboard.writeText({});",
-                                                                            serde_json::to_string(&val_c).unwrap_or_else(|_| "\"\"".into())
-                                                                        );
+                                                                        crate::ui::copy_to_clipboard(&val_c);
                                                                         let k = key_c.clone();
+                                                                        copied_key.set(Some(key_c.clone()));
                                                                         spawn(async move {
-                                                                            let _ = document::eval(&script).await;
                                                                             tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                                                                             if copied_key() == Some(k) {
                                                                                 copied_key.set(None);
                                                                             }
                                                                         });
-                                                                        copied_key.set(Some(key_c.clone()));
                                                                     }
                                                                 },
                                                                 if is_copied { "Copied" } else { "Copy" }

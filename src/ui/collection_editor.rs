@@ -293,16 +293,12 @@ pub fn CollectionEditor(
                                         onclick: move |_| {
                                             let collection = live_col.peek().clone();
                                             let html = crate::core::generate_static_doc_html(&collection);
-                                            let script = format!(
-                                                "navigator.clipboard.writeText({});",
-                                                serde_json::to_string(&html).unwrap_or_else(|_| "\"\"".into())
-                                            );
+                                            crate::ui::copy_to_clipboard(&html);
+                                            copied_docs.set(true);
                                             spawn(async move {
-                                                let _ = document::eval(&script).await;
                                                 tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                                 copied_docs.set(false);
                                             });
-                                            copied_docs.set(true);
                                         },
                                         if copied_docs() {
                                             super::icons::ActionIcon { name: "check", size: 14 }
@@ -364,12 +360,9 @@ pub fn CollectionEditor(
                                         onclick: move |_| {
                                             let collection = live_col.peek().clone();
                                             if let Ok(html) = crate::core::generate_swagger_ui_html(&collection) {
-                                                let script = format!(
-                                                    "navigator.clipboard.writeText({});",
-                                                    serde_json::to_string(&html).unwrap_or_else(|_| "\"\"".into())
-                                                );
+                                                crate::ui::copy_to_clipboard(&html);
+                                                copied_swagger.set(true);
                                                 spawn(async move {
-                                                    let _ = document::eval(&script).await;
                                                     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                                     copied_swagger.set(false);
                                                 });

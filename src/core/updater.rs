@@ -645,6 +645,20 @@ del "%~f0" & exit
     std::process::exit(0);
 }
 
+/// Minimum randomized interval (seconds) between background update checks (3 hours).
+pub const UPDATE_CHECK_MIN_SECS: u64 = 3 * 3600;
+/// Maximum randomized interval (seconds) between background update checks (6 hours).
+pub const UPDATE_CHECK_MAX_SECS: u64 = 6 * 3600;
+
+/// Return a randomized delay in `[UPDATE_CHECK_MIN_SECS, UPDATE_CHECK_MAX_SECS]`
+/// so long-running / sleep-resumed desktop sessions spread out update checks.
+pub fn random_update_check_delay() -> std::time::Duration {
+    let span = UPDATE_CHECK_MAX_SECS - UPDATE_CHECK_MIN_SECS + 1;
+    let rand_bits = uuid::Uuid::new_v4().as_u128() as u64;
+    let secs = UPDATE_CHECK_MIN_SECS + (rand_bits % span);
+    std::time::Duration::from_secs(secs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,5 +693,18 @@ mod tests {
         if let Some(b) = bundle {
             assert!(b.extension().and_then(|s| s.to_str()) == Some("app"));
         }
+    }
+
+    #[test]
+    fn test_random_update_check_delay_within_bounds() {
+        let min = std::time::Duration::from_secs(UPDATE_CHECK_MIN_SECS);
+        let max = std::time::Duration::from_secs(UPDATE_CHECK_MAX_SECS);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..16 {
+            let d = random_update_check_delay();
+            assert!(d >= min && d <= max, "delay {d:?} out of bounds");
+            seen.insert(d.as_secs());
+        }
+        assert!(seen.len() > 1, "expected randomized delays");
     }
 }

@@ -369,16 +369,12 @@ pub fn RequestBuilder(
                                     target_draft,
                                     Some(&vars),
                                 );
-                                let script = format!(
-                                    "navigator.clipboard.writeText({});",
-                                    serde_json::to_string(&curl_cmd).unwrap_or_else(|_| "\"\"".into())
-                                );
+                                crate::ui::copy_to_clipboard(&curl_cmd);
+                                copied_curl.set(true);
                                 spawn(async move {
-                                    let _ = document::eval(&script).await;
                                     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                     copied_curl.set(false);
                                 });
-                                copied_curl.set(true);
                             }
                         },
                         if copied_curl() {
@@ -2242,16 +2238,12 @@ fn SseWorkbench(
                             onclick: {
                                 let txt = assembled_ai_text.clone();
                                 move |_| {
-                                    let script = format!(
-                                        "navigator.clipboard.writeText({});",
-                                        serde_json::to_string(&txt).unwrap_or_else(|_| "\"\"".into())
-                                    );
+                                    crate::ui::copy_to_clipboard(&txt);
+                                    copied_assembled.set(true);
                                     spawn(async move {
-                                        let _ = document::eval(&script).await;
                                         tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                         copied_assembled.set(false);
                                     });
-                                    copied_assembled.set(true);
                                 }
                             },
                             if copied_assembled() { "✓ Copied" } else { "Copy Text" }
@@ -2318,13 +2310,7 @@ fn SseWorkbench(
                                                 r#type: "button",
                                                 title: "Copy event payload",
                                                 onclick: move |_| {
-                                                    let script = format!(
-                                                        "navigator.clipboard.writeText({});",
-                                                        serde_json::to_string(&payload_copy).unwrap_or_else(|_| "\"\"".into())
-                                                    );
-                                                    spawn(async move {
-                                                        let _ = document::eval(&script).await;
-                                                    });
+                                                    crate::ui::copy_to_clipboard(&payload_copy);
                                                 },
                                                 "Copy"
                                             }

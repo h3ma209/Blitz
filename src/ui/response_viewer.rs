@@ -220,16 +220,12 @@ pub fn ResponseViewer(
                                 onclick: {
                                     let body = resp.body.clone();
                                     move |_| {
-                                        let script = format!(
-                                            "navigator.clipboard.writeText({});",
-                                            serde_json::to_string(&body).unwrap_or_else(|_| "\"\"".into())
-                                        );
+                                        crate::ui::copy_to_clipboard(&body);
+                                        copied_body.set(true);
                                         spawn(async move {
-                                            let _ = document::eval(&script).await;
                                             tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
                                             copied_body.set(false);
                                         });
-                                        copied_body.set(true);
                                     }
                                 },
                                 if copied_body() {
@@ -738,16 +734,12 @@ pub fn ResponseViewer(
                                                             r#type: "button",
                                                             title: "Copy extracted value to clipboard",
                                                             onclick: move |_| {
-                                                                let script = format!(
-                                                                    "navigator.clipboard.writeText({});",
-                                                                    serde_json::to_string(&copy_val).unwrap_or_else(|_| "\"\"".into())
-                                                                );
+                                                                crate::ui::copy_to_clipboard(&copy_val);
+                                                                copied_extract.set(true);
                                                                 spawn(async move {
-                                                                    let _ = document::eval(&script).await;
                                                                     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
                                                                     copied_extract.set(false);
                                                                 });
-                                                                copied_extract.set(true);
                                                             },
                                                             if copied_extract() {
                                                                 super::icons::ActionIcon { name: "check", size: 13 }
@@ -934,13 +926,7 @@ pub fn ResponseViewer(
                                                             r#type: "button",
                                                             title: "Copy header value",
                                                             onclick: move |_| {
-                                                                let script = format!(
-                                                                    "navigator.clipboard.writeText({});",
-                                                                    serde_json::to_string(&copy_v).unwrap_or_else(|_| "\"\"".into())
-                                                                );
-                                                                spawn(async move {
-                                                                    let _ = document::eval(&script).await;
-                                                                });
+                                                                crate::ui::copy_to_clipboard(&copy_v);
                                                             },
                                                             "Copy"
                                                         }
@@ -1213,12 +1199,8 @@ pub fn ResponseViewer(
                                                     &resp_clone,
                                                     true,
                                                 );
-                                                if let Ok(js_val) = serde_json::to_string(&har) {
-                                                    let _ = document::eval(&format!(
-                                                        "navigator.clipboard.writeText({js_val});"
-                                                    ));
-                                                    har_feedback.set(Some("HAR copied (sanitized)".into()));
-                                                }
+                                                crate::ui::copy_to_clipboard(&har);
+                                                har_feedback.set(Some("HAR copied (sanitized)".into()));
                                             }
                                         },
                                         "Copy HAR"
