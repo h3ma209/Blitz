@@ -40,6 +40,7 @@ pub mod response_diff;
 pub mod sandbox;
 pub mod scripts;
 pub mod settings;
+pub mod telemetry;
 pub mod variables;
 pub mod vault;
 pub mod vscode_theme;

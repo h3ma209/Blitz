@@ -303,10 +303,14 @@ pub fn Workbench() -> Element {
                         let avail_upd = available_update;
                         let status_upd = status_msg;
                         spawn(async move {
-                            let info = tokio::task::spawn_blocking(check_for_updates)
-                                .await
-                                .ok()
-                                .flatten();
+                            let tel_enabled = st_upd.app_settings.peek().telemetry_enabled;
+                            let (info, _) = tokio::join!(
+                                tokio::task::spawn_blocking(check_for_updates),
+                                tokio::task::spawn_blocking(move || {
+                                    crate::core::telemetry::maybe_ping_daily(tel_enabled)
+                                }),
+                            );
+                            let info = info.ok().flatten();
                             upd_busy_task.set(false);
                             if let Some(info) = info {
                                 apply_auto_update_info(
@@ -416,6 +420,11 @@ pub fn Workbench() -> Element {
             tokio::time::sleep(Duration::from_millis(320)).await;
             splash_visible.set(false);
 
+            let tel_boot = st.app_settings.peek().telemetry_enabled;
+            tokio::task::spawn_blocking(move || {
+                crate::core::telemetry::maybe_ping_daily(tel_boot);
+            });
+
             upd_busy_boot.set(true);
             let mut info = tokio::task::spawn_blocking(check_for_updates)
                 .await
@@ -458,10 +467,14 @@ pub fn Workbench() -> Element {
                 }
                 *next_upd_boot.borrow_mut() = now + random_update_check_delay();
                 upd_busy_boot.set(true);
-                let info = tokio::task::spawn_blocking(check_for_updates)
-                    .await
-                    .ok()
-                    .flatten();
+                let tel_loop = st.app_settings.peek().telemetry_enabled;
+                let (info, _) = tokio::join!(
+                    tokio::task::spawn_blocking(check_for_updates),
+                    tokio::task::spawn_blocking(move || {
+                        crate::core::telemetry::maybe_ping_daily(tel_loop)
+                    }),
+                );
+                let info = info.ok().flatten();
                 upd_busy_boot.set(false);
                 if let Some(info) = info {
                     apply_auto_update_info(info, &last_ver_boot, st, available_update, status_msg);

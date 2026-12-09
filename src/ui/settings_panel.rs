@@ -68,6 +68,7 @@ pub fn SettingsPanel(
     let mut cloud_remote = use_signal(|| s_now.cloud_sync.remote_url.clone());
     let mut cloud_clone = use_signal(|| s_now.cloud_sync.clone_path.clone());
     let mut cloud_commit_msg = use_signal(|| s_now.cloud_sync.commit_message.clone());
+    let mut telemetry_enabled = use_signal(|| s_now.telemetry_enabled);
     let mut cloud_recent_repos = use_signal(|| {
         let mut cs = s_now.cloud_sync.clone();
         cs.record_recent_repo();
@@ -175,6 +176,9 @@ pub fn SettingsPanel(
         }
         if s.cloud_sync.commit_message != prev.cloud_sync.commit_message {
             cloud_commit_msg.set(s.cloud_sync.commit_message.clone());
+        }
+        if s.telemetry_enabled != prev.telemetry_enabled {
+            telemetry_enabled.set(s.telemetry_enabled);
         }
         if s.cloud_sync.recent_repos != prev.cloud_sync.recent_repos {
             let mut cs = s.cloud_sync.clone();
@@ -678,6 +682,17 @@ pub fn SettingsPanel(
                                             span { class: "toggle-desc", "Display active mock ports, background sync state, and messages" }
                                         }
                                     }
+                                    label { class: "settings-toggle-row",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: telemetry_enabled(),
+                                            onchange: move |evt| telemetry_enabled.set(evt.checked()),
+                                        }
+                                        div { class: "toggle-meta",
+                                            span { class: "toggle-label", "Send anonymous daily usage stats" }
+                                            span { class: "toggle-desc", "Sends 1x/day random ID, app version, OS, and CPU arch (no requests or PII)" }
+                                        }
+                                    }
                                 }
 
                                 div { class: "settings-card-foot",
@@ -1070,6 +1085,7 @@ pub fn SettingsPanel(
                                                                                         },
                                                                                         storage_roots: storage_roots(),
                                                                                         last_seen_version: cur.last_seen_version,
+                                                                                        telemetry_enabled: telemetry_enabled(),
                                                                                     }));
                                                                                 },
                                                                                 "Switch"
@@ -1268,6 +1284,7 @@ pub fn SettingsPanel(
                             },
                             storage_roots: storage_roots(),
                             last_seen_version: cur.last_seen_version,
+                            telemetry_enabled: telemetry_enabled(),
                         }));
                     },
                     "Save Changes"

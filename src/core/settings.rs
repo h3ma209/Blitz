@@ -821,8 +821,12 @@ impl CloudSyncSettings {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// App-wide settings persisted in the snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     pub proxy: ProxySettings,
     pub client_cert: ClientCertSettings,
@@ -839,6 +843,24 @@ pub struct AppSettings {
     /// Last app version whose "What's New" tab was shown to the user.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub last_seen_version: String,
+    /// Anonymous 1x/day usage heartbeat (random UUID, version, OS, arch).
+    #[serde(default = "default_true")]
+    pub telemetry_enabled: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            proxy: ProxySettings::default(),
+            client_cert: ClientCertSettings::default(),
+            ui: UiSettings::default(),
+            cloud_sync: CloudSyncSettings::default(),
+            storage_root: String::new(),
+            storage_roots: Vec::new(),
+            last_seen_version: String::new(),
+            telemetry_enabled: true,
+        }
+    }
 }
 
 impl AppSettings {

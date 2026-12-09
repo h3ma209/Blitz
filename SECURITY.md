@@ -40,7 +40,7 @@ We do not currently offer a paid bug bounty. Credit in release notes is given wi
 ### Data location
 
 - **Collections, environments, history** — JSON files under your user data directory (platform-specific; not uploaded to Blitz-operated servers).
-- **Telemetry** — Blitz does not phone home for analytics. Network traffic is initiated by **you** (HTTP/gRPC/WebSocket/MQTT requests, Git remotes you configure, optional update checks from GitHub Releases).
+- **Telemetry (optional, opt-out)** — When enabled in Settings (`Send anonymous daily usage stats`, on by default), Blitz sends at most one anonymous daily ping (`https://eu.i.posthog.com/capture/`) containing a random local UUID, app version, OS, and CPU architecture. Set `BLITZ_NO_TELEMETRY=1` or uncheck the setting to disable. No requests, URLs, collections, secrets, usernames, or hardware IDs are ever collected.
 
 ### Secrets
 

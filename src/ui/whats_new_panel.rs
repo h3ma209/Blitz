@@ -173,11 +173,11 @@ pub fn WhatsNewPanel(
                                 }
                             }
 
-                            for sec in entry.sections {
+                            for sec in &entry.sections {
                                 div { key: "{sec.title}", class: "whats-new-card",
                                     h4 { class: "whats-new-sec-title", "{sec.title}" }
                                     ul { class: "whats-new-list",
-                                        for item in sec.items {
+                                        for item in &sec.items {
                                             li { key: "{item}", "{item}" }
                                         }
                                     }

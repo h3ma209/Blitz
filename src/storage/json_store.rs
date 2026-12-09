@@ -228,6 +228,23 @@ impl JsonStore {
         Self::publish_files(&[(self.window_state_path(), json)])
     }
 
+    fn telemetry_state_path(&self) -> PathBuf {
+        self.root.join("telemetry.json")
+    }
+
+    pub fn load_telemetry_state(&self) -> Option<crate::core::telemetry::TelemetryState> {
+        let raw = fs::read_to_string(self.telemetry_state_path()).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
+    pub fn save_telemetry_state(
+        &self,
+        state: &crate::core::telemetry::TelemetryState,
+    ) -> Result<(), StorageError> {
+        let json = serde_json::to_string_pretty(state)?;
+        Self::publish_files(&[(self.telemetry_state_path(), json)])
+    }
+
     pub fn load_collections_from_disk(
         &self,
     ) -> Result<Option<Vec<CollectionCompat>>, StorageError> {
@@ -738,6 +755,22 @@ mod tests {
         };
         store.save_window_geometry(&valid).unwrap();
         assert_eq!(store.load_window_geometry(), Some(valid));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn telemetry_state_roundtrip() {
+        let root = temp_root();
+        let store = JsonStore::open(&root).unwrap();
+        assert!(store.load_telemetry_state().is_none());
+
+        let state = crate::core::telemetry::TelemetryState {
+            install_id: "11111111-2222-4333-8444-555555555555".into(),
+            last_ping_date: Some("2026-12-09".into()),
+        };
+        store.save_telemetry_state(&state).unwrap();
+        assert_eq!(store.load_telemetry_state(), Some(state));
 
         let _ = fs::remove_dir_all(&root);
     }
