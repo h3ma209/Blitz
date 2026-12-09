@@ -19,6 +19,11 @@ mod ui_flow_smoke;
 
 use ui::Workbench;
 
+fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
+    const RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
+    dioxus::desktop::tao::window::Icon::from_rgba(RGBA.to_vec(), 64, 64).ok()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(code) = core::cli_runner::try_run_cli(&args) {
@@ -57,6 +62,14 @@ fn main() {
     let mut wb = WindowBuilder::new()
         .with_title(window_title)
         .with_min_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(840.0, 560.0));
+    if let Some(icon) = load_app_icon() {
+        wb = wb.with_window_icon(Some(icon.clone()));
+        #[cfg(target_os = "windows")]
+        {
+            use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
+            wb = wb.with_taskbar_icon(Some(icon));
+        }
+    }
     if let Some(geom) = saved_geom {
         #[cfg(target_os = "macos")]
         {

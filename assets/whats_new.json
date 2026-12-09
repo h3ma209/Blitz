@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.2.42",
+    "date": "2026-12-09",
+    "headline": "Windows Titlebar & Taskbar Icon Fix",
+    "summary": "Set explicit window and taskbar icons on Windows and Linux so running Blitz windows show the Blitz logo in the titlebar corner, Alt+Tab switcher, and unpinned taskbar.",
+    "sections": [
+      {
+        "title": "Desktop & Windows",
+        "items": [
+          "Set explicit window icon (with_window_icon) and Windows taskbar icon (with_taskbar_icon) from embedded 64x64 RGBA icon"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.41",
     "date": "2026-12-09",
     "headline": "Maintenance & Stability",
