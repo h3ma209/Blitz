@@ -132,19 +132,65 @@ pub fn read_origin_url(cwd: &Path) -> Option<String> {
 pub fn normalize_remote_for_compare(url: &str) -> String {
     let mut s = url.trim().trim_end_matches('/').to_ascii_lowercase();
     if let Some(stripped) = s.strip_suffix(".git") {
-        s = stripped.to_string();
+        s = stripped.trim_end_matches('/').to_string();
     }
-    // Strip embedded credentials (`https://user:token@host/org/repo` → `https://host/org/repo`)
+
     if let Some(scheme_end) = s.find("://") {
-        let after_scheme = scheme_end + 3;
-        if let Some(at_rel) = s[after_scheme..].find('@') {
-            let slash_rel = s[after_scheme..].find('/');
-            if slash_rel.is_none_or(|sl| at_rel < sl) {
-                s = format!("{}{}", &s[..after_scheme], &s[after_scheme + at_rel + 1..]);
+        let scheme = &s[..scheme_end];
+        let mut rest = &s[scheme_end + 3..];
+        if matches!(scheme, "http" | "https" | "ssh" | "git+ssh" | "git") {
+            // Strip embedded credentials (`https://user:token@host/org/repo` → `host/org/repo`)
+            if let Some(at_rel) = rest.find('@') {
+                let slash_rel = rest.find('/');
+                if slash_rel.is_none_or(|sl| at_rel < sl) {
+                    rest = &rest[at_rel + 1..];
+                }
+            }
+            return match rest.find('/') {
+                Some(slash) => {
+                    let host = strip_default_port(&rest[..slash]);
+                    let path = rest[slash + 1..].trim_start_matches('/');
+                    if path.is_empty() {
+                        host.to_string()
+                    } else {
+                        format!("{host}/{path}")
+                    }
+                }
+                None => strip_default_port(rest).to_string(),
+            };
+        }
+        return s;
+    }
+
+    // SCP-like SSH syntax: `[user@]host:org/repo` (exclude Windows drive paths like `c:\...` or `c:/...`).
+    if !s.starts_with('/') && !s.starts_with('.') {
+        if let Some(colon) = s.find(':') {
+            let before = &s[..colon];
+            let after = &s[colon + 1..];
+            if before.len() > 1
+                && !before.contains(['/', '\\'])
+                && !after.starts_with('\\')
+            {
+                let host = before.rsplit('@').next().unwrap_or(before);
+                let path = after.trim_start_matches('/');
+                return format!("{host}/{path}");
             }
         }
     }
+
     s
+}
+
+fn strip_default_port(host: &str) -> &str {
+    if let Some(colon) = host.rfind(':') {
+        if !host[colon..].contains(']') {
+            let port = &host[colon + 1..];
+            if matches!(port, "" | "22" | "80" | "443") {
+                return &host[..colon];
+            }
+        }
+    }
+    host
 }
 
 /// Deterministic, filesystem-safe directory name for a remote URL (`<repo-slug>-<fnv32_hex8>`).
@@ -2036,6 +2082,34 @@ mod tests {
         assert_eq!(
             normalize_remote_for_compare("https://token@github.com/org/repo/"),
             normalize_remote_for_compare("https://github.com/org/repo.git")
+        );
+        assert_eq!(
+            normalize_remote_for_compare("ssh://git@github.com/netspot-solutions/blitz-api-cloud.git"),
+            normalize_remote_for_compare("https://github.com/netspot-solutions/blitz-api-cloud.git")
+        );
+        assert_eq!(
+            normalize_remote_for_compare("git@github.com:netspot-solutions/blitz-api-cloud.git"),
+            normalize_remote_for_compare("https://github.com/netspot-solutions/blitz-api-cloud.git")
+        );
+        assert_eq!(
+            normalize_remote_for_compare("ssh://git@github.com:22/org/repo.git"),
+            normalize_remote_for_compare("https://github.com:443/org/repo/")
+        );
+        assert_eq!(
+            normalize_remote_for_compare("git+ssh://git@gitlab.com/group/sub/repo.git"),
+            normalize_remote_for_compare("https://gitlab.com/group/sub/repo")
+        );
+        assert_ne!(
+            normalize_remote_for_compare("ssh://git@github.com/org/repo-a.git"),
+            normalize_remote_for_compare("https://github.com/org/repo-b.git")
+        );
+        assert_ne!(
+            normalize_remote_for_compare("https://github.com/org/repo.git"),
+            normalize_remote_for_compare("https://gitlab.com/org/repo.git")
+        );
+        assert_eq!(
+            normalize_remote_for_compare("C:\\Users\\dev\\repo.git"),
+            "c:\\users\\dev\\repo"
         );
     }
 

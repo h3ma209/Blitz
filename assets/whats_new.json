@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.2.43",
+    "date": "2026-12-17",
+    "headline": "Cloud Sync Remote URL Fix",
+    "summary": "Cloud Sync now recognizes SSH and HTTPS URLs pointing to the same repository so git insteadOf rewrites or protocol switches no longer block sync.",
+    "sections": [
+      {
+        "title": "Cloud Sync",
+        "items": [
+          "Normalize git remote URL schemes (HTTPS, SSH, SCP-style git@host:path, and default ports) when verifying clone origin and matching recent repositories"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.42",
     "date": "2026-12-09",
     "headline": "Windows Titlebar & Taskbar Icon Fix",
