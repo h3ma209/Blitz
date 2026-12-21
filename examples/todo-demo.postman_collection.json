@@ -1,0 +1,552 @@
+{
+  "info": {
+    "name": "Todo Demo (nested folders)",
+    "description": "Demo for the Collection Runner: 3-level folders, setNextRequest loops, slow and failing requests. Uses the public mock APIs jsonplaceholder.typicode.com and dummyjson.com; writes are simulated and never stored.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://jsonplaceholder.typicode.com"
+    },
+    {
+      "key": "slowUrl",
+      "value": "https://dummyjson.com"
+    },
+    {
+      "key": "userId",
+      "value": "1"
+    },
+    {
+      "key": "loopCount",
+      "value": "20"
+    }
+  ],
+  "item": [
+    {
+      "name": "Todos",
+      "item": [
+        {
+          "name": "Read",
+          "item": [
+            {
+              "name": "List todos",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "const todos = pm.response.json();",
+                      "pm.test(\"returns 5 todos\", function () {",
+                      "    pm.expect(todos.length).to.equal(5);",
+                      "});",
+                      "pm.collectionVariables.set(\"todoId\", String(todos[0].id));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos?userId={{userId}}&_limit=5"
+              }
+            },
+            {
+              "name": "Get todo by id",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"has a title\", function () {",
+                      "    pm.expect(pm.response.json().title).to.be.a(\"string\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos/1"
+              }
+            },
+            {
+              "name": "Filters",
+              "item": [
+                {
+                  "name": "Completed todos",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 200\", function () {",
+                          "    pm.response.to.have.status(200);",
+                          "});",
+                          "pm.test(\"all are completed\", function () {",
+                          "    pm.expect(pm.response.json().every(function (t) { return t.completed === true; })).to.equal(true);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "GET",
+                    "header": [],
+                    "url": "{{baseUrl}}/todos?completed=true&_limit=5"
+                  }
+                },
+                {
+                  "name": "Open todos",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 200\", function () {",
+                          "    pm.response.to.have.status(200);",
+                          "});",
+                          "pm.test(\"none is completed\", function () {",
+                          "    pm.expect(pm.response.json().every(function (t) { return t.completed === false; })).to.equal(true);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "GET",
+                    "header": [],
+                    "url": "{{baseUrl}}/todos?completed=false&_limit=5"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Write",
+          "item": [
+            {
+              "name": "Create",
+              "item": [
+                {
+                  "name": "Create todo",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 201\", function () {",
+                          "    pm.response.to.have.status(201);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "url": "{{baseUrl}}/todos",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"userId\": 1,\n  \"title\": \"Buy milk\",\n  \"completed\": false\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Update",
+              "item": [
+                {
+                  "name": "Replace todo",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 200\", function () {",
+                          "    pm.response.to.have.status(200);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "PUT",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "url": "{{baseUrl}}/todos/1",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"id\": 1,\n  \"userId\": 1,\n  \"title\": \"Buy oat milk\",\n  \"completed\": false\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "Mark todo done",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 200\", function () {",
+                          "    pm.response.to.have.status(200);",
+                          "});",
+                          "pm.test(\"is completed\", function () {",
+                          "    pm.expect(pm.response.json().completed).to.equal(true);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "PATCH",
+                    "header": [
+                      {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                      }
+                    ],
+                    "url": "{{baseUrl}}/todos/1",
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"completed\": true\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Delete",
+              "item": [
+                {
+                  "name": "Delete todo",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"status is 200\", function () {",
+                          "    pm.response.to.have.status(200);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "DELETE",
+                    "header": [],
+                    "url": "{{baseUrl}}/todos/1"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Profile",
+          "item": [
+            {
+              "name": "Get user",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/users/{{userId}}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activity",
+          "item": [
+            {
+              "name": "Todos of user",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/users/{{userId}}/todos"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Runner Features",
+      "item": [
+        {
+          "name": "Loop",
+          "item": [
+            {
+              "name": "Load loop queue",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "const titles = pm.response.json().map(function (t) { return t.title; });",
+                      "pm.collectionVariables.set(\"queue\", JSON.stringify(titles));",
+                      "pm.collectionVariables.set(\"queueIndex\", \"0\");",
+                      "console.log(\"Queued \" + titles.length + \" todos\");"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos?_limit={{loopCount}}"
+              }
+            },
+            {
+              "name": "Create todo from queue",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const queue = JSON.parse(pm.collectionVariables.get(\"queue\") || \"[]\");",
+                      "const index = Number(pm.collectionVariables.get(\"queueIndex\") || 0);",
+                      "pm.collectionVariables.set(\"todoTitle\", queue[index] || \"Untitled\");",
+                      "console.log(\"[\" + (index + 1) + \"/\" + queue.length + \"] \" + (queue[index] || \"Untitled\"));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "const queue = JSON.parse(pm.collectionVariables.get(\"queue\") || \"[]\");",
+                      "const next = Number(pm.collectionVariables.get(\"queueIndex\") || 0) + 1;",
+                      "pm.collectionVariables.set(\"queueIndex\", String(next));",
+                      "if (next < queue.length) {",
+                      "    pm.execution.setNextRequest(\"Create todo from queue\");",
+                      "} else {",
+                      "    console.log(\"DONE. Created \" + queue.length + \" todos\");",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/todos",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"userId\": {{userId}},\n  \"title\": \"{{todoTitle}}\",\n  \"completed\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "description": "The second request repeats itself once per queued todo. Change loopCount (max 200) to loop more or less."
+        },
+        {
+          "name": "Slow",
+          "item": [
+            {
+              "name": "Slow todo 1",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{slowUrl}}/todos/1?delay=3000"
+              }
+            },
+            {
+              "name": "Slow todo 2",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{slowUrl}}/todos/2?delay=3000"
+              }
+            },
+            {
+              "name": "Slow todo 3",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{slowUrl}}/todos/3?delay=3000"
+              }
+            }
+          ],
+          "description": "Each response takes about 3 seconds: use it to try Stop Collection Run."
+        },
+        {
+          "name": "Failures",
+          "item": [
+            {
+              "name": "Missing todo (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"This request fails on purpose\");"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos/999999"
+              }
+            },
+            {
+              "name": "Failing test",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"fails on purpose\", function () {",
+                      "    pm.expect(pm.response.json().title).to.equal(\"something else\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos/1"
+              }
+            }
+          ],
+          "description": "Fails on purpose: shows FAIL rows, Re-run Failed and Stop on first error."
+        }
+      ]
+    }
+  ]
+}
