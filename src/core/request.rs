@@ -611,13 +611,18 @@ impl RequestDraft {
         let url_lower = self.url.to_lowercase();
         let hint_lower = context_hint.map(|s| s.to_lowercase()).unwrap_or_default();
         let name_lower = self.name.to_lowercase();
+        // Short tokens hide inside ordinary words ("News", "Assertion"), so match them whole.
+        let has_word = |text: &str, word: &str| {
+            text.split(|c: char| !c.is_alphanumeric()).any(|w| w == word)
+        };
 
         let is_ws = url_lower.starts_with("ws://")
             || url_lower.starts_with("wss://")
             || url_lower.contains("socket_endpoint")
             || url_lower.contains("websocket")
             || hint_lower.contains("websocket")
-            || hint_lower.contains("ws")
+            || has_word(&hint_lower, "ws")
+            || has_word(&hint_lower, "wss")
             || name_lower.contains("websocket")
             || self.headers.iter().any(|h| {
                 h.key.eq_ignore_ascii_case("Upgrade") && h.value.to_lowercase().contains("websocket")
@@ -636,8 +641,8 @@ impl RequestDraft {
             || name_lower.contains("mqtt");
 
         let is_sse = url_lower.starts_with("sse://")
-            || hint_lower.contains("sse")
-            || name_lower.contains("sse")
+            || has_word(&hint_lower, "sse")
+            || has_word(&name_lower, "sse")
             || self.headers.iter().any(|h| h.value.contains("text/event-stream"));
 
         let is_sio = hint_lower.contains("socket.io")
@@ -1056,6 +1061,30 @@ pub fn substitute_path_params(url: &str, path_params: &[KeyValue]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protocol_detection_matches_short_tokens_as_whole_words() {
+        let detect = |name: &str, folder: &str| {
+            let mut r = RequestDraft {
+                name: name.into(),
+                url: "https://api.example.com/items".into(),
+                ..Default::default()
+            };
+            r.auto_detect_protocol(Some(folder));
+            r.protocol
+        };
+        for (name, folder) in [
+            ("Failing assertion", "Checks"),
+            ("List", "Assets"),
+            ("List", "News"),
+            ("Get", "Reviews/Windows"),
+        ] {
+            assert_eq!(detect(name, folder), RequestProtocol::Http, "{name} in {folder}");
+        }
+        assert_eq!(detect("Echo", "WS tests"), RequestProtocol::WebSocket);
+        assert_eq!(detect("SSE-stream", ""), RequestProtocol::Sse);
+        assert_eq!(detect("Events", "demo_sse"), RequestProtocol::Sse);
+    }
 
     #[test]
     fn compact_response_caps_body_and_drops_logs() {
