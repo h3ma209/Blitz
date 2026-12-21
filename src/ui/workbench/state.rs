@@ -16,7 +16,7 @@ use crate::core::{
     TeamActivity, UpdateInfo, UpdateProgress, UpdateStage, VariableContext, VaultStore, WsSession,
 };
 use crate::core::collection::RequestEnvOverride;
-use crate::runtime::RunnerReport;
+use crate::runtime::{RunnerProgressSnapshot, RunnerReport};
 use crate::storage::{AppSnapshot, JsonStore};
 use crate::ui::{push_toast, ConflictState, Toast, ToastLevel};
 
@@ -101,6 +101,14 @@ pub struct PendingCloseTab {
     pub draft: RequestDraft,
 }
 
+/// Workspace change held back until the user agrees to stop the active run.
+#[derive(Clone, PartialEq)]
+pub enum PendingWorkspaceSwitch {
+    StorageRoot(Box<AppSettings>),
+    CloneOrLink,
+    LinkFolder,
+}
+
 /// In-app clipboard for collection tree cut/copy/paste (folder/request items).
 #[derive(Clone)]
 pub struct TreeClipboard {
@@ -152,6 +160,9 @@ pub struct WorkbenchState {
     pub runner_tab_open: Signal<bool>,
     pub runner_running: Signal<bool>,
     pub runner_report: Signal<Option<RunnerReport>>,
+    /// Lives here, not in the runner page: the page unmounts on tab switch while the run continues.
+    pub runner_cancel: Signal<Option<Arc<AtomicBool>>>,
+    pub runner_progress: Signal<Option<RunnerProgressSnapshot>>,
     pub trash: Signal<Vec<Collection>>,
     pub open_tabs: Signal<Vec<RequestDraft>>,
     pub show_vars: Signal<bool>,
@@ -178,6 +189,7 @@ pub struct WorkbenchState {
     pub perf_tab_open: Signal<bool>,
     pub perf_running: Signal<bool>,
     pub perf_report: Signal<Option<PerfReport>>,
+    pub perf_cancel: Signal<Option<Arc<AtomicBool>>>,
     pub perf_vus: Signal<u32>,
     pub perf_secs: Signal<u64>,
     pub file_menu_open: Signal<bool>,
@@ -206,6 +218,7 @@ pub struct WorkbenchState {
     pub pending_batch_move: Signal<Option<Vec<Uuid>>>,
     pub pending_close_tab: Signal<Option<PendingCloseTab>>,
     pub pending_git_switch: Signal<Option<(AppSettings, String)>>,
+    pub pending_workspace_switch: Signal<Option<PendingWorkspaceSwitch>>,
     pub tree_clipboard: Signal<Option<TreeClipboard>>,
     pub available_update: Signal<Option<UpdateInfo>>,
     pub show_update_modal: Signal<bool>,
@@ -266,6 +279,8 @@ impl WorkbenchState {
             runner_tab_open: use_signal(|| false),
             runner_running: use_signal(|| false),
             runner_report: use_signal(|| None::<RunnerReport>),
+            runner_cancel: use_signal(|| None::<Arc<AtomicBool>>),
+            runner_progress: use_signal(|| None::<RunnerProgressSnapshot>),
             trash: use_signal(Vec::<Collection>::new),
             open_tabs: use_signal(Vec::<RequestDraft>::new),
             show_vars: use_signal(|| false),
@@ -292,6 +307,7 @@ impl WorkbenchState {
             perf_tab_open: use_signal(|| false),
             perf_running: use_signal(|| false),
             perf_report: use_signal(|| None::<PerfReport>),
+            perf_cancel: use_signal(|| None::<Arc<AtomicBool>>),
             perf_vus: use_signal(|| 5u32),
             perf_secs: use_signal(|| 5u64),
             file_menu_open: use_signal(|| false),
@@ -320,6 +336,7 @@ impl WorkbenchState {
             pending_batch_move: use_signal(|| None::<Vec<Uuid>>),
             pending_close_tab: use_signal(|| None::<PendingCloseTab>),
             pending_git_switch: use_signal(|| None::<(AppSettings, String)>),
+            pending_workspace_switch: use_signal(|| None::<PendingWorkspaceSwitch>),
             tree_clipboard: use_signal(|| None::<TreeClipboard>),
             available_update: use_signal(|| None::<UpdateInfo>),
             show_update_modal: use_signal(|| false),
@@ -520,6 +537,7 @@ impl WorkbenchState {
     /// True if a high-priority confirm/move/git-switch/update modal (`z=2400`) is open.
     pub fn has_blocking_confirm_modal(&self) -> bool {
         (self.pending_git_switch)().is_some()
+            || (self.pending_workspace_switch)().is_some()
             || (self.pending_delete)().is_some()
             || (self.pending_batch_move)().is_some()
             || (self.pending_close_tab)().is_some()
@@ -541,6 +559,10 @@ impl WorkbenchState {
     pub fn dismiss_topmost_modal(&mut self) -> bool {
         if (self.pending_git_switch)().is_some() {
             self.pending_git_switch.set(None);
+            return true;
+        }
+        if (self.pending_workspace_switch)().is_some() {
+            self.pending_workspace_switch.set(None);
             return true;
         }
         if (self.pending_delete)().is_some() {
@@ -691,9 +713,63 @@ impl WorkbenchState {
         });
     }
 
+    /// Name of the job a workspace switch would stop, if one is active.
+    pub fn active_run_label(&self) -> Option<&'static str> {
+        if (self.runner_running)() {
+            Some("collection run")
+        } else if (self.perf_running)() {
+            Some("performance test")
+        } else {
+            None
+        }
+    }
+
+    /// Ask before `switch` if it would stop an active run; otherwise do it right away.
+    pub fn request_workspace_switch(&mut self, switch: PendingWorkspaceSwitch) {
+        if self.active_run_label().is_some() {
+            self.pending_workspace_switch.set(Some(switch));
+        } else {
+            self.commit_workspace_switch(switch);
+        }
+    }
+
+    pub fn commit_workspace_switch(&mut self, switch: PendingWorkspaceSwitch) {
+        match switch {
+            PendingWorkspaceSwitch::StorageRoot(settings) => self.switch_storage_root(*settings),
+            PendingWorkspaceSwitch::CloneOrLink => super::cloud::cloud_clone_or_link(*self),
+            PendingWorkspaceSwitch::LinkFolder => super::cloud::cloud_link_folder(*self),
+        }
+    }
+
+    fn switch_storage_root(&mut self, s: AppSettings) {
+        let target_root = s.storage_root.clone();
+        self.app_settings.set(s.clone());
+        // Remember chosen workspace, UI preferences, & bookmarks in the default store so restart opens it.
+        if let Ok(def_store) = JsonStore::open_default() {
+            if let Ok(mut def_snap) = def_store.load() {
+                def_snap.settings.ui = s.ui.clone();
+                def_snap.settings.storage_root = target_root.clone();
+                def_snap.settings.storage_roots = s.storage_roots.clone();
+                let _ = def_store.save(&def_snap);
+            }
+        }
+        self.reload_storage_root(&target_root, Some(s));
+    }
+
+    /// Cancel runner/perf jobs and drop their handles; a finishing job that finds its
+    /// handle gone discards its results instead of writing them into the new workspace.
+    fn abandon_background_runs(&mut self) {
+        for mut sig in [self.runner_cancel, self.perf_cancel] {
+            if let Some(flag) = sig.take() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
     /// Completely wipe all collections, open tabs, active draft, responses, environments,
     /// globals, trash, history, and transient state from the previous Git repository.
     pub fn reset_for_git_switch(&mut self) {
+        self.abandon_background_runs();
         self.cleanup_closed_tabs(&[], None);
         self.collections.set(Vec::new());
         self.open_tabs.set(Vec::new());
@@ -1261,6 +1337,7 @@ impl WorkbenchState {
     }
 
     pub fn apply_snapshot(&mut self, snap: AppSnapshot, root: &Path) {
+        self.abandon_background_runs();
         self.collections.set(snap.collections.clone());
         self.environments.set(snap.environments.clone());
         let mut active_col_id = snap

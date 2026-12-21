@@ -11,10 +11,12 @@ use crate::core::{
 };
 use crate::ui::env_selector::EnvSelector;
 use crate::ui::workbench::cloud::{
-    cloud_clone_or_link, cloud_link_folder, cloud_open_folder, cloud_pull, cloud_push,
+    cloud_open_folder, cloud_pull, cloud_push,
     cloud_sync_status, open_team_activity, request_git_switch, switch_to_env, sync_selected_env,
 };
-use crate::ui::workbench::state::{ImpexModal, WorkbenchState, MOCK_HANDLE, PROXY_HANDLE};
+use crate::ui::workbench::state::{
+    ImpexModal, PendingWorkspaceSwitch, WorkbenchState, MOCK_HANDLE, PROXY_HANDLE,
+};
 
 #[component]
 pub fn TopBar(st: WorkbenchState) -> Element {
@@ -804,7 +806,8 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                 disabled: cloud_busy(),
                                 onclick: move |_| {
                                     cloud_menu_open.set(false);
-                                    cloud_clone_or_link(st);
+                                    let mut st = st;
+                                    st.request_workspace_switch(PendingWorkspaceSwitch::CloneOrLink);
                                 },
                                 "Clone / Link Remote…"
                             }
@@ -813,7 +816,8 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                 disabled: cloud_busy(),
                                 onclick: move |_| {
                                     cloud_menu_open.set(false);
-                                    cloud_link_folder(st);
+                                    let mut st = st;
+                                    st.request_workspace_switch(PendingWorkspaceSwitch::LinkFolder);
                                 },
                                 "Link Local Folder…"
                             }

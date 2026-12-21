@@ -40,7 +40,7 @@ use crate::ui::workbench::modals::{StageToolPages, VarsPage, WorkbenchModals};
 use crate::ui::workbench::protocol_actions::run_protocol_action;
 use crate::ui::workbench::state::{
     apply_collection_env_pin, execute_tree_delete, sync_env_vars, ImpexModal,
-    PaneDrag, PendingCloseTab, PendingDelete, TreeClipboard, WorkbenchState,
+    PaneDrag, PendingCloseTab, PendingDelete, PendingWorkspaceSwitch, TreeClipboard, WorkbenchState,
 };
 use crate::ui::workbench::top_bar::TopBar;
 use crate::ui::{
@@ -2412,29 +2412,18 @@ pub fn Workbench() -> Element {
                     s.storage_root.trim().to_string()
                 };
                 s.storage_root = target_root.clone();
-                app_settings.set(s.clone());
                 let root_changed =
                     std::path::Path::new(&target_root) != std::path::Path::new(&cur_root);
                 if root_changed {
-                    // Remember chosen workspace, UI preferences, & bookmarks in the default store so restart opens it.
-                    if let Ok(def_store) = JsonStore::open_default() {
-                        if let Ok(mut def_snap) = def_store.load() {
-                            def_snap.settings.ui = s.ui.clone();
-                            def_snap.settings.storage_root = target_root.clone();
-                            def_snap.settings.storage_roots = s.storage_roots.clone();
-                            let _ = def_store.save(&def_snap);
-                        }
-                    }
-                    st.reload_storage_root(&target_root, Some(s.clone()));
+                    st.request_workspace_switch(PendingWorkspaceSwitch::StorageRoot(Box::new(s)));
                 } else if repo_switched {
-                    let prev_app = app_settings();
-                    let _ = prev_app;
                     // Restore previous settings while confirmation is pending; request_git_switch commits on confirm.
                     let mut restored = s.clone();
                     restored.cloud_sync = prev_cloud;
                     app_settings.set(restored);
                     cloud::request_git_switch(st, s);
                 } else {
+                    app_settings.set(s);
                     st.persist_now();
                     status_msg.set("settings saved".into());
                 }
@@ -2705,7 +2694,10 @@ pub fn Workbench() -> Element {
                     }
                     _ if evt.key() == Key::Escape => {
                         let mut closed = true;
-                        if (st.pending_delete)().is_some() {
+                        if (st.pending_workspace_switch)().is_some() {
+                            let mut sig = st.pending_workspace_switch;
+                            sig.set(None);
+                        } else if (st.pending_delete)().is_some() {
                             let mut sig = st.pending_delete;
                             sig.set(None);
                         } else if (st.pending_close_tab)().is_some() {
@@ -3056,7 +3048,10 @@ pub fn Workbench() -> Element {
                                                                                 }
                                                                                 _ if evt.key() == Key::Escape => {
                         let mut closed = true;
-                        if (st.pending_delete)().is_some() {
+                        if (st.pending_workspace_switch)().is_some() {
+                            let mut sig = st.pending_workspace_switch;
+                            sig.set(None);
+                        } else if (st.pending_delete)().is_some() {
                             let mut sig = st.pending_delete;
                             sig.set(None);
                         } else if (st.pending_close_tab)().is_some() {

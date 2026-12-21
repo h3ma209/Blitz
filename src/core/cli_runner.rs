@@ -312,6 +312,7 @@ fn run_collection_cli(args: &[String]) -> i32 {
     let rep = RunnerReport {
         results,
         console: Vec::new(),
+        stopped: None,
     };
 
     if reporter == "json" {

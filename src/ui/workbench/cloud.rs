@@ -176,7 +176,7 @@ pub fn sync_selected_env(mut st: WorkbenchState, id: Uuid) {
     });
 }
 
-/// Guarded Git repository switch: warns if dirty open tabs or uncommitted clone changes exist
+/// Guarded Git repository switch: warns if an active run, dirty open tabs or uncommitted clone changes exist
 /// before wiping state and switching to `next_settings`.
 pub fn request_git_switch(mut st: WorkbenchState, next_settings: AppSettings) {
     let cols = (st.collections)();
@@ -189,6 +189,9 @@ pub fn request_git_switch(mut st: WorkbenchState, next_settings: AppSettings) {
         .collect();
 
     let mut reasons = Vec::new();
+    if let Some(run) = st.active_run_label() {
+        reasons.push(format!("an active {run} that will be stopped"));
+    }
     if !dirty_tabs.is_empty() {
         reasons.push(format!("{} unsaved tab(s)", dirty_tabs.len()));
     }

@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::core::{Collection, CollectionItem, Environment, HttpMethod, RequestDraft, RequestProtocol};
 use crate::runtime::{
-    load_data_rows, ordered_requests_with_folders, to_html, to_junit_xml, RunnerItemResult,
+    load_data_rows, ordered_requests_with_folders, parse_data_rows, to_html, to_junit_xml, RunnerItemResult,
     RunnerProgressSnapshot, RunnerReport,
 };
 use crate::ui::loading::{SkeletonBars, Spinner};
@@ -21,7 +21,6 @@ pub enum RunnerEvent {
     },
     Run {
         collection_id: Uuid,
-        folder_filter: Option<String>,
         selected_request_ids: Vec<Uuid>,
         environment_id: Option<Uuid>,
         iterations: usize,
@@ -39,7 +38,16 @@ enum ResultFilter {
     Failed,
 }
 
-fn collect_folder_breadcrumbs(items: &[CollectionItem], prefix: &str, out: &mut Vec<String>) {
+/// Folder row of the scope tree, in depth-first order.
+#[derive(Clone, PartialEq)]
+struct FolderRow {
+    path: String,
+    name: String,
+    depth: usize,
+    has_children: bool,
+}
+
+fn collect_folder_rows(items: &[CollectionItem], prefix: &str, depth: usize, out: &mut Vec<FolderRow>) {
     for item in items {
         if let CollectionItem::Folder(f) = item {
             let path = if prefix.is_empty() {
@@ -47,9 +55,38 @@ fn collect_folder_breadcrumbs(items: &[CollectionItem], prefix: &str, out: &mut 
             } else {
                 format!("{prefix}/{}", f.name)
             };
-            out.push(path.clone());
-            collect_folder_breadcrumbs(&f.items, &path, out);
+            out.push(FolderRow {
+                path: path.clone(),
+                name: f.name.clone(),
+                depth,
+                has_children: f.items.iter().any(|i| matches!(i, CollectionItem::Folder(_))),
+            });
+            collect_folder_rows(&f.items, &path, depth + 1, out);
         }
+    }
+}
+
+/// Whether the guide line at `level` runs on past row `idx` to a later sibling.
+fn guide_continues(rows: &[FolderRow], idx: usize, level: usize) -> bool {
+    rows[idx + 1..]
+        .iter()
+        .find(|r| r.depth <= level + 1)
+        .is_some_and(|r| r.depth == level + 1)
+}
+
+/// True if `path` is `folder` itself or lies anywhere below it.
+fn path_within(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Tick/untick a folder. Ticking one drops ticked descendants, since it covers them.
+fn toggle_folder(scope: &mut Vec<String>, path: &str) {
+    if let Some(pos) = scope.iter().position(|p| p == path) {
+        scope.remove(pos);
+    } else {
+        scope.retain(|p| !path_within(p, path));
+        scope.push(path.to_string());
     }
 }
 
@@ -93,7 +130,8 @@ fn format_markdown_summary(col_name: &str, rep: &RunnerReport) -> String {
         0.0
     };
     let mut out = format!(
-        "### ⚡ Blitz Collection Run: **{col_name}**\n\n- **Result:** {passed}/{total} passed ({pct:.1}%), **{failed} failed**\n- **Assertions:** {}/{}\n- **Duration:** {} ms (avg {} ms, p95 {} ms)\n\n| Iter | Result | Method | Request | Status | Time |\n|---|---|---|---|---|---|\n",
+        "### ⚡ Blitz Collection Run: **{col_name}**\n\n- **Result:** {passed}/{total} passed ({pct:.1}%), **{failed} failed**\n- **Run:** {}\n- **Assertions:** {}/{}\n- **Duration:** {} ms (avg {} ms, p95 {} ms)\n\n| Iter | Result | Method | Request | Status | Time |\n|---|---|---|---|---|---|\n",
+        rep.stopped.as_deref().unwrap_or("Completed"),
         rep.passed_assertions(),
         rep.total_assertions(),
         rep.total_duration_ms(),
@@ -123,6 +161,172 @@ fn format_markdown_summary(col_name: &str, rep: &RunnerReport) -> String {
     out
 }
 
+const DATA_FILE_TEMPLATE: &str = "username,email\nalice,alice@example.com\nbob,bob@example.com\n";
+
+/// Rows of a data file being written, or what is still wrong with it.
+fn check_data_text(text: &str) -> Result<Vec<HashMap<String, String>>, String> {
+    if text.trim_start().starts_with('{') {
+        return Err("JSON must be an array of objects, e.g. [{\"name\": \"alice\"}]".into());
+    }
+    let rows = parse_data_rows(text)?;
+    // The parser pads "no data" with one empty row.
+    if rows.iter().all(|r| r.is_empty()) {
+        return Err("Add at least one data row below the header".into());
+    }
+    Ok(rows)
+}
+
+/// Write or edit an iteration data file without leaving the runner.
+#[component]
+fn DataFileEditor(
+    path: String,
+    text: Signal<String>,
+    dirty: Signal<bool>,
+    on_saved: EventHandler<(String, usize)>,
+    on_close: EventHandler<()>,
+) -> Element {
+    let mut text = text;
+    let mut dirty = dirty;
+    let mut save_error = use_signal(|| None::<String>);
+    let checked = check_data_text(&text());
+    let row_count = checked.as_ref().map(Vec::len).unwrap_or(0);
+
+    let save = move |target: Option<String>| {
+        spawn(async move {
+            let body = text();
+            let target = target.or_else(|| {
+                let name = if body.trim_start().starts_with('[') { "data.json" } else { "data.csv" };
+                rfd::FileDialog::new()
+                    .set_title("Save Iteration Data File")
+                    .set_file_name(name)
+                    .add_filter("Data Files", &["csv", "json"])
+                    .save_file()
+                    .map(|p| p.to_string_lossy().into_owned())
+            });
+            let Some(target) = target else { return };
+            match std::fs::write(&target, body) {
+                Ok(()) => {
+                    dirty.set(false);
+                    on_saved.call((target, row_count));
+                }
+                Err(e) => save_error.set(Some(format!("Cannot save file: {e}"))),
+            }
+        });
+    };
+
+    rsx! {
+        div {
+            class: "runner-output-pane",
+            onkeydown: move |evt| {
+                if evt.key() == Key::Escape {
+                    // Close the editor only, not the whole runner page.
+                    evt.stop_propagation();
+                    on_close.call(());
+                }
+            },
+            div { class: "runner-section-title",
+                if path.is_empty() { "New data file" } else { "Edit data file" }
+            }
+            if !path.is_empty() {
+                div { class: "runner-detail-url", "{path}" }
+            }
+            p { class: "hint",
+                "CSV with a header row, or a JSON array of objects. Each row is one iteration; use a column in requests as "
+                code { "{{{{username}}}}" }
+                " or in scripts as "
+                code { "pm.iterationData.get(\"username\")" }
+                "."
+            }
+            textarea {
+                class: "runner-data-editor",
+                aria_label: "Data file content",
+                spellcheck: "false",
+                autofocus: true,
+                value: "{text()}",
+                oninput: move |evt| {
+                    text.set(evt.value());
+                    dirty.set(true);
+                },
+            }
+            match &checked {
+                Ok(rows) => {
+                    let mut keys: Vec<&String> = rows.iter().flat_map(|r| r.keys()).collect();
+                    keys.sort();
+                    keys.dedup();
+                    rsx! {
+                        div { class: "hint", "{rows.len()} row(s), {keys.len()} variable(s)" }
+                        div { class: "runner-data-table-wrap",
+                            table { class: "runner-data-table",
+                                thead {
+                                    tr {
+                                        th { "#" }
+                                        for k in &keys {
+                                            th { "{k}" }
+                                        }
+                                    }
+                                }
+                                tbody {
+                                    for (i, row) in rows.iter().take(20).enumerate() {
+                                        tr {
+                                            td { "{i + 1}" }
+                                            for k in &keys {
+                                                td { {row.get(*k).cloned().unwrap_or_default()} }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if rows.len() > 20 {
+                            div { class: "hint", "Showing the first 20 rows." }
+                        }
+                    }
+                }
+                Err(e) => rsx! {
+                    div { class: "runner-detail-error", role: "alert", "{e}" }
+                },
+            }
+            if let Some(e) = save_error() {
+                div { class: "runner-detail-error", role: "alert", "{e}" }
+            }
+            div { class: "modal-actions",
+                button {
+                    class: "btn btn-ghost",
+                    r#type: "button",
+                    onclick: move |_| on_close.call(()),
+                    "Close"
+                }
+                if !path.is_empty() {
+                    button {
+                        class: "btn btn-ghost",
+                        r#type: "button",
+                        disabled: checked.is_err(),
+                        onclick: move |_| save(None),
+                        "Save As…"
+                    }
+                }
+                button {
+                    class: "btn btn-send",
+                    r#type: "button",
+                    disabled: checked.is_err(),
+                    onclick: move |_| save((!path.is_empty()).then(|| path.clone())),
+                    if path.is_empty() { "Save & Use…" } else { "Save & Use" }
+                }
+            }
+        }
+    }
+}
+
+const SETUP_W_MIN: f64 = 300.0;
+const SETUP_W_MAX: f64 = 640.0;
+const SETUP_W_DEFAULT: f64 = 360.0;
+/// Global so the width survives the page unmounting on tab switch.
+static SETUP_W: GlobalSignal<f64> = Signal::global(|| SETUP_W_DEFAULT);
+
+fn set_setup_width(w: f64) {
+    *SETUP_W.write() = w.clamp(SETUP_W_MIN, SETUP_W_MAX);
+}
+
 #[component]
 pub fn RunnerPanel(
     collections: Vec<Collection>,
@@ -136,7 +340,9 @@ pub fn RunnerPanel(
 ) -> Element {
     let mut sel_col = use_signal(|| selected_id.or_else(|| collections.first().map(|c| c.id)));
     let mut sel_env = use_signal(|| active_env_id);
-    let mut folder_filter = use_signal(|| None::<String>);
+    // Selected folder paths; empty = all folders. A path covers its whole subtree.
+    let mut folder_scope = use_signal(Vec::<String>::new);
+    let mut collapsed_folders = use_signal(HashSet::<String>::new);
     let mut excluded_ids = use_signal(HashSet::<Uuid>::new);
     let mut custom_order = use_signal(Vec::<Uuid>::new);
     let mut dragging_id = use_signal(|| None::<Uuid>);
@@ -145,34 +351,42 @@ pub fn RunnerPanel(
     let mut iterations = use_signal(|| 1usize);
     let mut delay_ms = use_signal(|| 0u64);
     let mut data_file = use_signal(String::new);
+    let mut data_editor_open = use_signal(|| false);
+    let mut data_draft = use_signal(String::new);
+    // Which file `data_draft` belongs to ("" = a new one), and whether it has unsaved edits.
+    let mut data_draft_path = use_signal(String::new);
+    let mut data_draft_dirty = use_signal(|| false);
+    let mut data_open_error = use_signal(|| None::<String>);
     let mut stop_on_error = use_signal(|| false);
     let mut persist_vars = use_signal(|| true);
-    let mut right_tab = use_signal(|| 0usize); // 0 = Sequence, 1 = Results
+    let mut right_tab = use_signal(|| usize::from(running)); // 0 = Sequence, 1 = Results
     let mut queue_scroll_row = use_signal(|| 0usize);
+    let mut split_drag = use_signal(|| None::<(f64, f64)>); // (start x, start width)
 
     let active_col = sel_col().and_then(|id| collections.iter().find(|c| c.id == id));
-    let mut folder_paths = Vec::new();
+    let mut folder_rows = Vec::new();
     if let Some(col) = active_col {
-        collect_folder_breadcrumbs(&col.items, "", &mut folder_paths);
+        collect_folder_rows(&col.items, "", 0, &mut folder_rows);
     }
+    folder_rows.retain(|row| {
+        !collapsed_folders()
+            .iter()
+            .any(|c| *c != row.path && path_within(&row.path, c))
+    });
 
     let all_rows = active_col
         .map(ordered_requests_with_folders)
         .unwrap_or_default();
 
-    let scoped_rows: Vec<(String, RequestDraft)> = match folder_filter().as_deref() {
-        Some(f) if !f.is_empty() => {
-            let f_low = f.to_ascii_lowercase();
-            let prefix = format!("{f_low}/");
-            all_rows
-                .into_iter()
-                .filter(|(fp, _)| {
-                    let fp_low = fp.to_ascii_lowercase();
-                    fp_low == f_low || fp_low.starts_with(&prefix)
-                })
-                .collect()
-        }
-        _ => all_rows,
+    let scope = folder_scope();
+    let scoped_rows: Vec<(String, RequestDraft)> = all_rows
+        .into_iter()
+        .filter(|(fp, _)| scope.is_empty() || scope.iter().any(|f| path_within(fp, f)))
+        .collect();
+    let scope_label = match scope.as_slice() {
+        [] => "All Folders".to_string(),
+        [one] => one.clone(),
+        many => format!("{} folders: {}", many.len(), many.join(", ")),
     };
 
     // Apply custom drag/drop / preset ordering cleanly while preserving new/unseen IDs in tree order.
@@ -249,7 +463,16 @@ pub fn RunnerPanel(
                 }
             }
             div { class: "stage-page-body runner-modal-body",
-                div { class: "runner-workspace-grid",
+                div {
+                    class: if split_drag().is_some() { "runner-workspace-grid is-resizing" } else { "runner-workspace-grid" },
+                    style: "--runner-setup-w: {SETUP_W}px;",
+                    onmousemove: move |evt| {
+                        if let Some((start_x, start_w)) = split_drag() {
+                            set_setup_width(start_w + evt.client_coordinates().x - start_x);
+                        }
+                    },
+                    onmouseup: move |_| split_drag.set(None),
+                    onmouseleave: move |_| split_drag.set(None),
                     // Left Pane: Target, Flow Options & Interactive Drag-Drop Queue
                     div { class: "runner-setup-pane",
                         div { class: "runner-section-title", "Target & Execution Flow" }
@@ -261,7 +484,8 @@ pub fn RunnerPanel(
                             onchange: move |evt: Event<FormData>| {
                                 if let Ok(id) = Uuid::parse_str(&evt.value()) {
                                     sel_col.set(Some(id));
-                                    folder_filter.set(None);
+                                    folder_scope.set(Vec::new());
+                                    collapsed_folders.set(HashSet::new());
                                     excluded_ids.set(HashSet::new());
                                     custom_order.set(Vec::new());
                                 }
@@ -276,28 +500,122 @@ pub fn RunnerPanel(
                             }
                         }
 
-                        div { class: "runner-two-col",
-                            div { class: "runner-field",
+                        div { class: "runner-field",
                                 label { class: "hint", "Folder Scope" }
-                                select {
-                                    class: "runner-select",
-                                    value: "{folder_filter().unwrap_or_default()}",
-                                    onchange: move |evt: Event<FormData>| {
-                                        let val = evt.value();
-                                        folder_filter.set(if val.is_empty() { None } else { Some(val) });
-                                        excluded_ids.set(HashSet::new());
-                                        custom_order.set(Vec::new());
-                                    },
-                                    option { value: "", selected: folder_filter().is_none(), "All Folders" }
-                                    for (fi, fp) in folder_paths.iter().enumerate() {
-                                        option {
-                                            key: "fp-{fi}",
-                                            value: "{fp}",
-                                            selected: folder_filter().as_deref() == Some(fp.as_str()),
-                                            "{fp}"
+                                details { class: "runner-folder-picker",
+                                summary { title: "{scope_label}", "{scope_label}" }
+                                div { class: "runner-folder-list",
+                                    label { class: "runner-folder-row",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: scope.is_empty(),
+                                            disabled: scope.is_empty(),
+                                            onchange: move |_| {
+                                                folder_scope.set(Vec::new());
+                                                excluded_ids.set(HashSet::new());
+                                                custom_order.set(Vec::new());
+                                            },
+                                        }
+                                        span { "All Folders" }
+                                    }
+                                    div { class: "tree runner-folder-tree",
+                                    for (fi, row) in folder_rows.iter().cloned().enumerate() {
+                                        {
+                                            let FolderRow { path, name, depth, has_children } = row;
+                                            let ticked = scope.contains(&path);
+                                            let inherited = !ticked && scope.iter().any(|f| path_within(&path, f));
+                                            // Something below is ticked, possibly hidden by a collapsed row.
+                                            let partial = !ticked && !inherited && scope.iter().any(|f| path_within(f, &path));
+                                            let collapsed = collapsed_folders().contains(&path);
+                                            let pad = if depth == 0 { 6 } else { 8 + depth * 14 };
+                                            let title = if inherited {
+                                                format!("{path} (included by its parent folder)")
+                                            } else if partial {
+                                                format!("{path} (some subfolders selected)")
+                                            } else {
+                                                path.clone()
+                                            };
+                                            let chevron = if collapsed { "chevron-right" } else { "chevron-down" };
+                                            let toggle_label = format!("{} {name}", if collapsed { "Expand" } else { "Collapse" });
+                                            let row_class = match (inherited, partial) {
+                                                (true, _) => "tree-row is-inherited",
+                                                (_, true) => "tree-row is-partial",
+                                                _ => "tree-row",
+                                            };
+                                            rsx! {
+                                                div {
+                                                    key: "fp-{fi}-{path}",
+                                                    class: "{row_class}",
+                                                    style: "padding-left: {pad}px;",
+                                                    title: "{title}",
+                                                    if depth > 0 {
+                                                        div { class: "tree-guide-wrap", "aria-hidden": "true",
+                                                            for lvl in 0..depth {
+                                                                {
+                                                                    let x = 10 + lvl * 14;
+                                                                    let runs_on = guide_continues(&folder_rows, fi, lvl);
+                                                                    let own = lvl + 1 == depth;
+                                                                    rsx! {
+                                                                        if runs_on {
+                                                                            span { class: "tree-guide-vertical", style: "left: {x}px;" }
+                                                                        }
+                                                                        if own && runs_on {
+                                                                            span { class: "tree-guide-arm", style: "left: {x}px;" }
+                                                                        } else if own {
+                                                                            span { class: "tree-guide-elbow", style: "left: {x}px;" }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    if has_children {
+                                                        button {
+                                                            class: "tree-glyph runner-folder-toggle",
+                                                            r#type: "button",
+                                                            aria_label: "{toggle_label}",
+                                                            aria_expanded: "{!collapsed}",
+                                                            onclick: {
+                                                                let path = path.clone();
+                                                                move |_| {
+                                                                    let mut set = collapsed_folders.write();
+                                                                    if !set.remove(&path) {
+                                                                        set.insert(path.clone());
+                                                                    }
+                                                                }
+                                                            },
+                                                            super::icons::ActionIcon {
+                                                                name: chevron,
+                                                                size: 14,
+                                                            }
+                                                        }
+                                                    } else {
+                                                        span { class: "tree-glyph" }
+                                                    }
+                                                    label { class: "tree-main",
+                                                        input {
+                                                            r#type: "checkbox",
+                                                            checked: ticked || inherited,
+                                                            disabled: inherited,
+                                                            onchange: {
+                                                                let path = path.clone();
+                                                                move |_| {
+                                                                    toggle_folder(&mut folder_scope.write(), &path);
+                                                                    excluded_ids.set(HashSet::new());
+                                                                    custom_order.set(Vec::new());
+                                                                }
+                                                            },
+                                                        }
+                                                        span { class: "tree-icon tree-icon-folder", aria_hidden: "true" }
+                                                        span { class: "tree-label", "{name}" }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+                                    }
                                 }
+                            }
                             }
                             div { class: "runner-field",
                                 label { class: "hint", "Environment" }
@@ -319,7 +637,6 @@ pub fn RunnerPanel(
                                     }
                                 }
                             }
-                        }
 
                         div { class: "runner-two-col",
                             div { class: "runner-field",
@@ -389,6 +706,34 @@ pub fn RunnerPanel(
                                     },
                                     "Browse…"
                                 }
+                                button {
+                                    class: "btn btn-sm btn-ghost",
+                                    r#type: "button",
+                                    title: if data_file().trim().is_empty() { "Write a new data file here" } else { "Edit this data file here" },
+                                    onclick: move |_| {
+                                        data_open_error.set(None);
+                                        let path = data_file().trim().to_string();
+                                        // Reopening keeps unsaved edits of the same file.
+                                        if !(data_draft_dirty() && data_draft_path() == path) {
+                                            let text = if path.is_empty() {
+                                                Ok(DATA_FILE_TEMPLATE.to_string())
+                                            } else {
+                                                std::fs::read_to_string(&path)
+                                            };
+                                            match text {
+                                                Ok(t) => data_draft.set(t),
+                                                Err(e) => {
+                                                    data_open_error.set(Some(format!("Cannot open file: {e}")));
+                                                    return;
+                                                }
+                                            }
+                                            data_draft_path.set(path);
+                                            data_draft_dirty.set(false);
+                                        }
+                                        data_editor_open.set(true);
+                                    },
+                                    if data_file().trim().is_empty() { "Create…" } else { "Edit…" }
+                                }
                                 if !data_file().is_empty() {
                                     button {
                                         class: "btn btn-sm btn-ghost",
@@ -398,6 +743,9 @@ pub fn RunnerPanel(
                                         super::icons::ActionIcon { name: "close", size: 13 }
                                     }
                                 }
+                            }
+                            if let Some(err) = data_open_error() {
+                                div { class: "runner-detail-error", role: "alert", "{err}" }
                             }
                             if let Some(Ok(rows)) = &data_status {
                                 if !rows.is_empty() && !rows[0].is_empty() {
@@ -477,9 +825,9 @@ pub fn RunnerPanel(
                                         move |_| {
                                             if let Some(id) = sel_col() {
                                                 right_tab.set(1);
+                                                data_editor_open.set(false);
                                                 on_event.call(RunnerEvent::Run {
                                                     collection_id: id,
-                                                    folder_filter: folder_filter(),
                                                     selected_request_ids: sel_vec.clone(),
                                                     environment_id: sel_env(),
                                                     iterations: iterations(),
@@ -497,7 +845,44 @@ pub fn RunnerPanel(
                         }
                     }
 
+                    div {
+                        class: if split_drag().is_some() { "runner-split-resizer active" } else { "runner-split-resizer" },
+                        role: "separator",
+                        tabindex: "0",
+                        aria_label: "Resize setup pane",
+                        aria_orientation: "vertical",
+                        aria_valuemin: "{SETUP_W_MIN}",
+                        aria_valuemax: "{SETUP_W_MAX}",
+                        aria_valuenow: "{SETUP_W}",
+                        title: "Drag to resize (double-click to reset)",
+                        onmousedown: move |evt| {
+                            evt.prevent_default();
+                            split_drag.set(Some((evt.client_coordinates().x, SETUP_W())));
+                        },
+                        ondoubleclick: move |_| set_setup_width(SETUP_W_DEFAULT),
+                        onkeydown: move |evt| match evt.key() {
+                            Key::ArrowLeft => set_setup_width(SETUP_W() - 16.0),
+                            Key::ArrowRight => set_setup_width(SETUP_W() + 16.0),
+                            _ => {}
+                        },
+                    }
+
                     // Right Pane: Execution Sequence (pre-run) & Live Results Inspector (during/post-run)
+                    if data_editor_open() {
+                        DataFileEditor {
+                            path: data_draft_path(),
+                            text: data_draft,
+                            dirty: data_draft_dirty,
+                            on_saved: move |(path, rows): (String, usize)| {
+                                data_draft_path.set(path.clone());
+                                data_file.set(path);
+                                // One iteration per row, otherwise only the first row would run.
+                                iterations.set(rows.clamp(1, 500));
+                                data_editor_open.set(false);
+                            },
+                            on_close: move |_| data_editor_open.set(false),
+                        }
+                    } else {
                     div { class: "runner-output-pane",
                         if running || report.is_some() {
                             div { class: "runner-right-tabs",
@@ -846,14 +1231,17 @@ pub fn RunnerPanel(
                             div { class: "runner-running-state",
                                 {
                                     let snap = progress.clone().unwrap_or_default();
+                                    let recent = snap.recent;
                                     let tot = if snap.total > 0 {
                                         snap.total
                                     } else {
                                         selected_ids.len().saturating_mul(iterations())
                                     };
-                                    let done = snap.completed.min(tot);
+                                    // No percentage: setNextRequest loops make the remaining count unknowable.
+                                    let step = snap.position;
+                                    let runs = snap.completed;
                                     let pct = if tot > 0 {
-                                        (done as f64 / tot as f64) * 100.0
+                                        (step.saturating_sub(1) as f64 / tot as f64) * 100.0
                                     } else {
                                         0.0
                                     };
@@ -870,7 +1258,7 @@ pub fn RunnerPanel(
                                         div { class: "loading-row",
                                             Spinner {}
                                             span { class: "loading-text",
-                                                "Executing {done} / {tot} ({pct:.0}%)"
+                                                "Step {step} / {tot} · {runs} request(s) run"
                                             }
                                             if snap.passed > 0 || snap.failed > 0 {
                                                 span { class: "runner-assert-pill ok", "✓ {snap.passed}" }
@@ -886,15 +1274,66 @@ pub fn RunnerPanel(
                                                 style: "width: {pct:.1}%;",
                                             }
                                         }
+                                        if recent.is_empty() {
+                                            SkeletonBars { n: 5 }
+                                        } else {
+                                            div { class: "runner-results-list",
+                                                for r in recent {
+                                                    div {
+                                                        key: "live-{r.seq}",
+                                                        class: if r.passed { "runner-result-item is-pass" } else { "runner-result-item is-fail" },
+                                                        div {
+                                                            class: "runner-result-summary",
+                                                            style: "cursor: default;",
+                                                            span { class: "runner-iter-pill", "#{r.iteration}" }
+                                                            span {
+                                                                class: if r.passed { "status-chip status-ok" } else { "status-chip status-err" },
+                                                                if r.passed { "PASS" } else { "FAIL" }
+                                                            }
+                                                            span { class: "method-badge method-{method_badge_class(&r.method)}", "{r.method}" }
+                                                            div { class: "runner-result-title",
+                                                                if !r.folder_path.is_empty() {
+                                                                    span { class: "runner-req-folder", "{r.folder_path} / " }
+                                                                }
+                                                                span { class: "runner-result-name", "{r.name}" }
+                                                            }
+                                                            if r.tests_total > 0 {
+                                                                span {
+                                                                    class: if r.tests_passed == r.tests_total { "runner-assert-pill ok" } else { "runner-assert-pill fail" },
+                                                                    "{r.tests_passed}/{r.tests_total} tests"
+                                                                }
+                                                            }
+                                                            span { class: "runner-result-status",
+                                                                if let Some(s) = r.status {
+                                                                    "{s}"
+                                                                } else if r.error.is_some() {
+                                                                    "ERR"
+                                                                } else {
+                                                                    "—"
+                                                                }
+                                                            }
+                                                            span { class: "runner-result-time",
+                                                                if let Some(ms) = r.elapsed_ms {
+                                                                    "{ms} ms"
+                                                                } else {
+                                                                    "—"
+                                                                }
+                                                            }
+                                                        }
+                                                        if let Some(err) = &r.error {
+                                                            div { class: "runner-detail-error", "{err}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                SkeletonBars { n: 5 }
                             }
                         } else if let Some(rep) = report.as_ref() {
                             {
                                 let all_vis_for_retry = ordered_ids.clone();
                                 let col_for_open = sel_col().unwrap_or_default();
-                                let f_filter = folder_filter();
                                 let s_env = sel_env();
                                 let iters = iterations();
                                 let del = delay_ms();
@@ -916,7 +1355,6 @@ pub fn RunnerPanel(
                                             if let Some(id) = sel_col() {
                                                 on_event.call(RunnerEvent::Run {
                                                     collection_id: id,
-                                                    folder_filter: f_filter.clone(),
                                                     selected_request_ids: failed_ids,
                                                     environment_id: s_env,
                                                     iterations: iters,
@@ -944,6 +1382,7 @@ pub fn RunnerPanel(
                                 description: "Drag rows or use ↑/↓ on the left to customize execution order. Pick scope, data files, and presets (GET Only / Has Tests), then click ▶ Run.".to_string(),
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1023,6 +1462,19 @@ pub fn RunnerResultsView(
 
     rsx! {
         div { class: "runner-results-view",
+            // Completed vs. stopped early
+            if let Some(reason) = &report.stopped {
+                div { class: "runner-outcome is-stopped", role: "status",
+                    strong { "⏹ Run stopped early" }
+                    span { "{reason}. Results below cover only the {total} request(s) that finished." }
+                }
+            } else {
+                div { class: "runner-outcome is-done", role: "status",
+                    strong { "✓ Run completed" }
+                    span { "{total} request(s) run." }
+                }
+            }
+
             // Standout KPI Cards Grid
             div { class: "runner-kpi-grid",
                 div { class: if failed == 0 { "runner-kpi-card is-good" } else { "runner-kpi-card is-warn" },
@@ -1142,6 +1594,8 @@ pub fn RunnerResultsView(
                                 "collection": col_json,
                                 "passed": rep_json.passed_count(),
                                 "failed": rep_json.failed_count(),
+                                "completed": rep_json.stopped.is_none(),
+                                "stopped_reason": rep_json.stopped,
                                 "avg_ms": rep_json.avg_duration_ms(),
                                 "p95_ms": rep_json.p95_duration_ms(),
                                 "results": rep_json.results,
@@ -1336,9 +1790,63 @@ pub fn RunnerResultsView(
             if !report.console.is_empty() {
                 details { class: "runner-console-details",
                     summary { "Console Output ({report.console.len()} lines)" }
-                    pre { class: "response-body runner-console", "{report.console.join(\"\\n\")}" }
+                    pre { class: "response-body runner-console", "{report.console_text()}" }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_scope_covers_subtrees_not_name_prefixes() {
+        assert!(path_within("Todos", "Todos"));
+        assert!(path_within("Todos/Read", "Todos"));
+        assert!(!path_within("Todos-Auth", "Todos"));
+        assert!(!path_within("", "Todos"));
+
+        let mut scope = Vec::new();
+        toggle_folder(&mut scope, "Todos/Read");
+        toggle_folder(&mut scope, "Users");
+        toggle_folder(&mut scope, "Todos");
+        assert_eq!(scope, ["Users", "Todos"]);
+        toggle_folder(&mut scope, "Users");
+        assert_eq!(scope, ["Todos"]);
+    }
+
+    #[test]
+    fn folder_tree_rows_and_guides() {
+        use crate::core::collection::Folder;
+        // A > (A1 > A1a, A2), B
+        let mut a1 = Folder::new("A1");
+        a1.items.push(CollectionItem::Folder(Folder::new("A1a")));
+        let mut a = Folder::new("A");
+        a.items.push(CollectionItem::Folder(a1));
+        a.items.push(CollectionItem::Folder(Folder::new("A2")));
+        let items = [CollectionItem::Folder(a), CollectionItem::Folder(Folder::new("B"))];
+        let mut rows = Vec::new();
+        collect_folder_rows(&items, "", 0, &mut rows);
+
+        let got: Vec<_> = rows.iter().map(|r| (r.path.as_str(), r.depth, r.has_children)).collect();
+        assert_eq!(
+            got,
+            [("A", 0, true), ("A/A1", 1, true), ("A/A1/A1a", 2, false), ("A/A2", 1, false), ("B", 0, false)]
+        );
+        assert!(guide_continues(&rows, 1, 0)); // A1 -> A2
+        assert!(guide_continues(&rows, 2, 0)); // passes A1a on its way to A2
+        assert!(!guide_continues(&rows, 2, 1)); // A1a is the last child of A1
+        assert!(!guide_continues(&rows, 3, 0)); // A2 is the last child of A
+    }
+
+    #[test]
+    fn data_text_check_reports_unusable_input() {
+        assert_eq!(check_data_text(DATA_FILE_TEMPLATE).unwrap().len(), 2);
+        assert_eq!(check_data_text(r#"[{"a":1},{"a":2}]"#).unwrap()[1]["a"], "2");
+        for bad in ["", "only,header\n", "[]", "[1,2]", r#"{"a":1}"#, r#"[{"a":1"#] {
+            assert!(check_data_text(bad).is_err(), "{bad:?}");
         }
     }
 }
