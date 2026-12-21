@@ -5074,6 +5074,45 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
   border-top: 1px solid var(--border-subtle);
 }
 
+.method-colors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.method-color-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.method-color-picker {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.method-color-hex {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.method-color-reset {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
 .settings-page-actions {
   display: flex;
   align-items: center;

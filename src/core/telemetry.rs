@@ -1,4 +1,4 @@
-//! Anonymous daily-active telemetry via PostHog EU Cloud (opt-out, zero PII).
+//! Anonymous daily-active telemetry via PostHog EU Cloud (opt-in, no GeoIP, zero PII).
 
 use std::time::Duration;
 
@@ -41,6 +41,7 @@ pub fn build_capture_payload(install_id: &str, version: &str, os: &str, arch: &s
         "distinct_id": install_id,
         "properties": {
             "$lib": "blitz-desktop",
+            "$geoip_disable": true,
             "app_version": version,
             "os": os,
             "arch": arch,
@@ -139,6 +140,7 @@ mod tests {
         assert_eq!(v["event"], "app_active");
         assert_eq!(v["distinct_id"], "uuid-123");
         assert_eq!(v["properties"]["app_version"], "0.2.40");
+        assert_eq!(v["properties"]["$geoip_disable"], true);
         assert_eq!(v["properties"]["os"], "macos");
         assert_eq!(v["properties"]["arch"], "aarch64");
         assert_eq!(v["properties"]["$set_once"]["first_version"], "0.2.40");

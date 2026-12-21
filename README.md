@@ -4,9 +4,9 @@
 
 # ⚡ Blitz API Client
 
-### **AI-Native, Local-First API Client Built in Pure Rust**
+### **Fast, Private API Client Built in Pure Rust — No Electron, No Account**
 
-*Debug REST, GraphQL, gRPC, WebSockets, SSE, MQTT, Socket.IO & MCP in one fast window —<br/>zero accounts, Git-native sync, macOS Keychain secrets, and a 53-tool MCP server.*
+*Debug REST, GraphQL, gRPC, WebSockets, SSE, MQTT, Socket.IO & MCP in one native window —<br/>~8–10 MB RAM in CLI/MCP mode (&lt;20 ms startup), Git-native sync, macOS Keychain secrets, and a 53-tool MCP server.*
 
 <p>
   <a href="https://github.com/h3ma209/Blitz/stargazers"><img src="https://img.shields.io/github/stars/h3ma209/Blitz?style=for-the-badge&logo=github&color=facc15&labelColor=12141a" alt="GitHub Stars"></a>
@@ -24,7 +24,11 @@
   <img src="https://img.shields.io/badge/Account_Required-Never_(100%25_Offline)-22c55e?style=flat-square" alt="100% Offline">
 </p>
 
-**[🌐 Website](https://h3ma209.github.io/Blitz/)** · **[📦 Install](#-downloads--installation)** · **[💖 Sponsor](#-sponsor--support-blitz)** · **[⚖️ Compare](#-blitz-vs-alternatives)** · **[📚 Docs](https://h3ma209.github.io/Blitz/docs.html)**
+<p>
+  <a href="#-downloads--installation"><img src="https://img.shields.io/badge/⬇_Download_Blitz-macOS_%7C_Linux_%7C_Windows-22c55e?style=for-the-badge&labelColor=12141a" alt="Download Blitz"></a>
+</p>
+
+**[🌐 Website](https://h3ma209.github.io/Blitz/)** · **[📦 Install](#-downloads--installation)** · **[🔒 Privacy](#-privacy--telemetry)** · **[💖 Sponsor](#-sponsor--support-blitz)** · **[⚖️ Compare](#-blitz-vs-alternatives)** · **[📚 Docs](https://h3ma209.github.io/Blitz/docs.html)**
 
 </div>
 
@@ -55,7 +59,7 @@
 Blitz is a **lightweight, open-source API development and testing client** written in pure Rust (Dioxus). It replaces heavy Electron-based tools with a native desktop application that respects your hardware and privacy:
 
 - **🤖 Built-in MCP server (53 tools):** Cursor, Claude, Antigravity, and Windsurf can list collections, send requests, sync OpenAPI, run perf tests, and diff responses — locally, over stdio.
-- **🔒 100% Offline & Local-First:** No accounts, no logins, no cloud tracking. Your collections, tokens, and environments stay on your machine.
+- **🔒 Local-First & Private:** No accounts, no logins, no cloud workspace required. Optional telemetry is **off by default (opt-in)** — see [Privacy & Telemetry](#-privacy--telemetry).
 - **🐙 Git-Native Collaboration:** No $19/user/month cloud workspace paywalls. Save collections right inside your Git repo and sync via `git pull` / `git push`.
 - **🚀 Native speed:** Instant CLI/MCP startup (&lt;20ms, ~8–10MB RSS) and a lightweight native desktop GUI (~200MB main app / ~350MB total w/ OS WebView across 9 open tabs, ~24MB binary). No bundled Chromium or multi-process Electron overhead.
 - **🌐 All Major Protocols:** REST, GraphQL, WebSocket, gRPC (Protobuf), SSE, Socket.IO, and MQTT in a unified, modern interface.
@@ -383,6 +387,21 @@ Sync team workspaces directly through Git without cloud intermediaries:
 <p align="center">
   <img src="docs/screenshots/3.team-view.png" alt="Blitz Team Collaboration & Git Cloud Activity" width="900" style="border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);" />
 </p>
+
+---
+
+## 🔒 Privacy & Telemetry
+
+Blitz is local-first. Your collections, environments, request history, payloads, tokens, and secrets **never leave your machine** unless you explicitly send a request or push to your own Git remote.
+
+- **Default:** Telemetry is **off (opt-in)** on new installs. You can toggle it anytime in **Settings → Send anonymous daily usage stats**.
+- **If enabled:** Sends at most **1 event per day** (`app_active`) to PostHog EU (`https://eu.i.posthog.com/capture/`) with:
+  - Random install UUID (`install_id` generated locally)
+  - `app_version`, `os`, `arch`
+  - `first_version` (set once)
+  - `$geoip_disable: true` (server-side IP geolocation disabled)
+- **Hard disable:** Set `BLITZ_NO_TELEMETRY=1` (or `CI=1`) in your environment.
+- **Never sent:** URLs, headers, payloads, collection names, secrets, emails, usernames, or IP-derived location.
 
 ---
 

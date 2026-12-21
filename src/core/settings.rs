@@ -360,6 +360,123 @@ pub enum DefaultResponseTab {
     Headers,
 }
 
+/// Optional per-HTTP-method color overrides (`#RRGGBB`). Empty fields use active theme defaults.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodColors {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub get: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<String>,
+}
+
+impl MethodColors {
+    /// Default fallback hex colors (matching `assets/colors.css`) for color pickers.
+    pub const ALL: &'static [(&'static str, &'static str, &'static str)] = &[
+        ("get", "GET", "#6ab0f3"),
+        ("post", "POST", "#46c97a"),
+        ("put", "PUT", "#e6b966"),
+        ("patch", "PATCH", "#b88ef2"),
+        ("delete", "DELETE", "#e6737b"),
+        ("head", "HEAD", "#54c4d3"),
+        ("options", "OPTIONS", "#e082b4"),
+    ];
+
+    /// Validate and normalize `#RGB` / `#RRGGBB` into lowercase `#rrggbb`.
+    pub fn normalize_hex(raw: &str) -> Option<String> {
+        let s = raw.trim();
+        let hex = s.strip_prefix('#')?;
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        match hex.len() {
+            3 => {
+                let mut out = String::with_capacity(7);
+                out.push('#');
+                for c in hex.chars() {
+                    let lc = c.to_ascii_lowercase();
+                    out.push(lc);
+                    out.push(lc);
+                }
+                Some(out)
+            }
+            6 => Some(format!("#{}", hex.to_ascii_lowercase())),
+            _ => None,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.get.is_none()
+            && self.post.is_none()
+            && self.put.is_none()
+            && self.patch.is_none()
+            && self.delete.is_none()
+            && self.head.is_none()
+            && self.options.is_none()
+    }
+
+    pub fn get_for(&self, key: &str) -> Option<&str> {
+        match key {
+            "get" => self.get.as_deref(),
+            "post" => self.post.as_deref(),
+            "put" => self.put.as_deref(),
+            "patch" => self.patch.as_deref(),
+            "delete" => self.delete.as_deref(),
+            "head" => self.head.as_deref(),
+            "options" => self.options.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn set_for(&mut self, key: &str, value: Option<String>) {
+        let normalized = value.and_then(|v| Self::normalize_hex(&v));
+        match key {
+            "get" => self.get = normalized,
+            "post" => self.post = normalized,
+            "put" => self.put = normalized,
+            "patch" => self.patch = normalized,
+            "delete" => self.delete = normalized,
+            "head" => self.head = normalized,
+            "options" => self.options = normalized,
+            _ => {}
+        }
+    }
+
+    pub fn sanitized(&self) -> Self {
+        Self {
+            get: self.get.as_deref().and_then(Self::normalize_hex),
+            post: self.post.as_deref().and_then(Self::normalize_hex),
+            put: self.put.as_deref().and_then(Self::normalize_hex),
+            patch: self.patch.as_deref().and_then(Self::normalize_hex),
+            delete: self.delete.as_deref().and_then(Self::normalize_hex),
+            head: self.head.as_deref().and_then(Self::normalize_hex),
+            options: self.options.as_deref().and_then(Self::normalize_hex),
+        }
+    }
+
+    /// Emit inline CSS custom property declarations for overridden HTTP methods.
+    pub fn inline_style_css(&self) -> String {
+        let mut out = String::new();
+        for &(key, _label, _default_hex) in Self::ALL {
+            if let Some(hex) = self.get_for(key).and_then(Self::normalize_hex) {
+                out.push_str(&format!(
+                    "--method-{key}: {hex}; --method-{key}-soft: color-mix(in srgb, {hex} 15%, transparent); "
+                ));
+            }
+        }
+        out
+    }
+}
+
 /// Font sizes + shell layout prefs (persisted in snapshot).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiSettings {
@@ -435,6 +552,9 @@ pub struct UiSettings {
     /// Log sent request & received error payload to console on request failure.
     #[serde(default = "default_console_log_error_payloads")]
     pub console_log_error_payloads: bool,
+    /// Optional per-HTTP-method color overrides (`#rrggbb`). Empty = theme default.
+    #[serde(default, skip_serializing_if = "MethodColors::is_empty")]
+    pub method_colors: MethodColors,
 }
 
 impl Default for UiSettings {
@@ -464,6 +584,7 @@ impl Default for UiSettings {
             history_collapsed: default_history_collapsed(),
             toolbar_height_px: default_toolbar_height_px(),
             console_log_error_payloads: default_console_log_error_payloads(),
+            method_colors: MethodColors::default(),
         }
     }
 }
@@ -551,7 +672,13 @@ impl UiSettings {
                 self.active_custom_theme_id = None;
             }
         }
+        self.method_colors = self.method_colors.sanitized();
         self
+    }
+
+    /// Inline CSS custom property declarations for HTTP method color overrides, or empty string.
+    pub fn method_colors_inline_css(&self) -> String {
+        self.method_colors.inline_style_css()
     }
 
     /// Currently active imported VS Code theme, if selected and present.
@@ -821,12 +948,8 @@ impl CloudSyncSettings {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
-
 /// App-wide settings persisted in the snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     pub proxy: ProxySettings,
     pub client_cert: ClientCertSettings,
@@ -843,24 +966,9 @@ pub struct AppSettings {
     /// Last app version whose "What's New" tab was shown to the user.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub last_seen_version: String,
-    /// Anonymous 1x/day usage heartbeat (random UUID, version, OS, arch).
-    #[serde(default = "default_true")]
+    /// Anonymous 1x/day usage heartbeat (opt-in; random UUID, version, OS, arch; no GeoIP).
+    #[serde(default)]
     pub telemetry_enabled: bool,
-}
-
-impl Default for AppSettings {
-    fn default() -> Self {
-        Self {
-            proxy: ProxySettings::default(),
-            client_cert: ClientCertSettings::default(),
-            ui: UiSettings::default(),
-            cloud_sync: CloudSyncSettings::default(),
-            storage_root: String::new(),
-            storage_roots: Vec::new(),
-            last_seen_version: String::new(),
-            telemetry_enabled: true,
-        }
-    }
 }
 
 impl AppSettings {
@@ -1180,5 +1288,40 @@ mod tests {
         );
         assert_eq!(switched_existing.ui.theme, UiTheme::Nord);
         assert_eq!(switched_existing.storage_roots, vec!["/tmp/ws-a".to_string()]);
+    }
+
+    #[test]
+    fn method_colors_normalize_css_and_serde() {
+        let mut mc = MethodColors::default();
+        assert!(mc.is_empty());
+        assert!(mc.inline_style_css().is_empty());
+
+        mc.set_for("post", Some("#FACC15".into()));
+        mc.set_for("get", Some("#00f".into()));
+        mc.set_for("delete", Some("red; background: url(x)".into()));
+
+        assert_eq!(mc.post.as_deref(), Some("#facc15"));
+        assert_eq!(mc.get.as_deref(), Some("#0000ff"));
+        assert_eq!(mc.delete, None);
+
+        let css = mc.inline_style_css();
+        assert!(css.contains("--method-post: #facc15;"));
+        assert!(css.contains("--method-post-soft: color-mix(in srgb, #facc15 15%, transparent);"));
+        assert!(css.contains("--method-get: #0000ff;"));
+        assert!(!css.contains("--method-delete:"));
+
+        let ui = UiSettings {
+            method_colors: mc.clone(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&ui).unwrap();
+        let decoded: UiSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.method_colors, mc);
+
+        // Empty method_colors omitted from JSON and defaults cleanly when missing.
+        let empty_json = serde_json::to_string(&UiSettings::default()).unwrap();
+        assert!(!empty_json.contains("method_colors"));
+        let missing: UiSettings = serde_json::from_str(r#"{"ui_font_size_px":13}"#).unwrap();
+        assert!(missing.method_colors.is_empty());
     }
 }

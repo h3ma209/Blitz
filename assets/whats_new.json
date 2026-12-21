@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.2.44",
+    "date": "2026-12-21",
+    "headline": "Custom Request Method Colors",
+    "summary": "Customize HTTP method colors (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS) from Settings → Appearance, applying across sidebar file labels, tabs, history, and the request builder.",
+    "sections": [
+      {
+        "title": "Appearance",
+        "items": [
+          "Added Request Method Colors section in Settings → Appearance with color pickers, live badge previews, and per-method or full reset",
+          "Applied custom method color overrides across sidebar file labels, tabs, history, tree guides, request builder, command palette, and runner panel"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.43",
     "date": "2026-12-17",
     "headline": "Cloud Sync Remote URL Fix",

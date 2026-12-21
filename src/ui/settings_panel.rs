@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::core::{
     AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings, DefaultResponseTab,
-    ProxyMode, ProxySettings, UiDensity, UiSettings, UiTheme, DEFAULT_CLOUD_REMOTE,
+    MethodColors, ProxyMode, ProxySettings, UiDensity, UiSettings, UiTheme, DEFAULT_CLOUD_REMOTE,
 };
 
 #[derive(Clone, PartialEq)]
@@ -56,6 +56,7 @@ pub fn SettingsPanel(
     let mut active_custom_id = use_signal(|| s_now.ui.active_custom_theme_id.clone());
     let mut theme_import_note = use_signal(|| None::<String>);
     let mut accent = use_signal(|| s_now.ui.accent_intensity);
+    let mut method_colors = use_signal(|| s_now.ui.method_colors.clone());
     let mut reduce_motion = use_signal(|| s_now.ui.reduce_motion);
     let mut storage_root = use_signal(|| s_now.storage_root.clone());
     let mut storage_roots = use_signal(|| s_now.storage_roots.clone());
@@ -143,6 +144,9 @@ pub fn SettingsPanel(
         }
         if s.ui.accent_intensity != prev.ui.accent_intensity {
             accent.set(s.ui.accent_intensity);
+        }
+        if s.ui.method_colors != prev.ui.method_colors {
+            method_colors.set(s.ui.method_colors.clone());
         }
         if s.ui.reduce_motion != prev.ui.reduce_motion {
             reduce_motion.set(s.ui.reduce_motion);
@@ -447,6 +451,71 @@ pub fn SettingsPanel(
 
                             div { class: "settings-card",
                                 div { class: "settings-card-head",
+                                    h4 { "Request Method Colors" }
+                                    p { class: "hint", "Override HTTP method colors (e.g. POST yellow, GET blue). Applies to badges, tabs, and sidebar file labels." }
+                                }
+                                div { class: "method-colors-grid",
+                                    for &(key, label, default_hex) in MethodColors::ALL {
+                                        {
+                                            let custom = method_colors().get_for(key).map(|s| s.to_string());
+                                            let is_custom = custom.is_some();
+                                            let picker_val = custom.clone().unwrap_or_else(|| default_hex.to_string());
+                                            let preview_style = match custom.as_deref() {
+                                                Some(hex) => format!(
+                                                    "color: {hex}; background: color-mix(in srgb, {hex} 15%, transparent); border-color: color-mix(in srgb, {hex} 30%, transparent);"
+                                                ),
+                                                None => String::new(),
+                                            };
+                                            rsx! {
+                                                div { class: "method-color-row", key: "mc-{key}",
+                                                    span {
+                                                        class: "method-badge method-{key}",
+                                                        style: "{preview_style}",
+                                                        "{label}"
+                                                    }
+                                                    input {
+                                                        class: "method-color-picker",
+                                                        r#type: "color",
+                                                        aria_label: "{label} method color",
+                                                        value: "{picker_val}",
+                                                        oninput: move |evt| {
+                                                            let mut mc = method_colors();
+                                                            mc.set_for(key, Some(evt.value()));
+                                                            method_colors.set(mc);
+                                                        },
+                                                    }
+                                                    span { class: "method-color-hex", "{picker_val}" }
+                                                    if is_custom {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "btn btn-ghost btn-xs method-color-reset",
+                                                            title: "Reset {label} to theme default",
+                                                            onclick: move |_| {
+                                                                let mut mc = method_colors();
+                                                                mc.set_for(key, None);
+                                                                method_colors.set(mc);
+                                                            },
+                                                            "Reset"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                div { class: "settings-card-foot",
+                                    button {
+                                        r#type: "button",
+                                        class: "btn btn-ghost",
+                                        disabled: method_colors().is_empty(),
+                                        onclick: move |_| method_colors.set(MethodColors::default()),
+                                        "Reset method colors to theme"
+                                    }
+                                }
+                            }
+
+                            div { class: "settings-card",
+                                div { class: "settings-card-head",
                                     h4 { "Typography & Zoom" }
                                     p { class: "hint", "Adjust zoom and font sizes. Tip: Use ⌘+ / ⌘- in workbench to zoom UI (⌘0 resets)." }
                                 }
@@ -690,7 +759,7 @@ pub fn SettingsPanel(
                                         }
                                         div { class: "toggle-meta",
                                             span { class: "toggle-label", "Send anonymous daily usage stats" }
-                                            span { class: "toggle-desc", "Sends 1x/day random ID, app version, OS, and CPU arch (no requests or PII)" }
+                                            span { class: "toggle-desc", "Opt-in 1x/day random ID, app version, OS, and CPU arch (no GeoIP, requests, or PII)" }
                                         }
                                     }
                                 }
@@ -1076,6 +1145,7 @@ pub fn SettingsPanel(
                                                                                             history_collapsed: cur.ui.history_collapsed,
                                                                                             toolbar_height_px: toolbar_h(),
                                                                                             console_log_error_payloads: cur.ui.console_log_error_payloads,
+                                                                                            method_colors: method_colors(),
                                                                                         }
                                                                                         .clamped(),
                                                                                         cloud_sync: cs,
@@ -1263,6 +1333,7 @@ pub fn SettingsPanel(
                                 history_collapsed: cur.ui.history_collapsed,
                                 toolbar_height_px: toolbar_h(),
                                 console_log_error_payloads: cur.ui.console_log_error_payloads,
+                                method_colors: method_colors(),
                             }
                             .clamped(),
                             cloud_sync: {
