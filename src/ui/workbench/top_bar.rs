@@ -784,7 +784,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                         } else {
                             "top-link"
                         },
-                        title: "Git cloud — Pull / Push / status (blitz-cloud)",
+                        title: "Git cloud — Pull / Push / status",
                         onmousedown: move |evt| evt.stop_propagation(),
                         onclick: move |_| {
                             file_menu_open.set(false);

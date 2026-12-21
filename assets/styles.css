@@ -4890,6 +4890,21 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
   color: var(--text-muted);
 }
 
+.field-required,
+.settings-field .field-error,
+.settings-page-actions .field-error {
+  color: var(--err);
+}
+
+.field-error {
+  margin: 0;
+  font-size: var(--fs-caption);
+}
+
+.settings-field input.field-invalid {
+  border-color: var(--err);
+}
+
 .settings-slider-group {
   display: flex;
   flex-direction: column;

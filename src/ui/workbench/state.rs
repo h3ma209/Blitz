@@ -1077,6 +1077,8 @@ impl WorkbenchState {
                 }
                 Err(e) => self.status_msg.set(format!("save error: {e}")),
             }
+        } else {
+            self.status_msg.set("save error: cannot open the data folder".into());
         }
     }
 

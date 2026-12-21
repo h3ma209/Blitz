@@ -2434,9 +2434,19 @@ pub fn Workbench() -> Element {
                     restored.cloud_sync = prev_cloud;
                     app_settings.set(restored);
                     cloud::request_git_switch(st, s);
+                    // Otherwise the confirmation dialog is open and nothing is saved yet.
+                    if (st.pending_git_switch)().is_none() {
+                        st.notify("Settings saved", ToastLevel::Success);
+                    }
                 } else {
                     st.persist_now();
-                    status_msg.set("settings saved".into());
+                    let status = status_msg();
+                    if status.starts_with("save error") {
+                        st.notify(status, ToastLevel::Error);
+                    } else {
+                        status_msg.set("settings saved".into());
+                        st.notify("Settings saved", ToastLevel::Success);
+                    }
                 }
             }
         }
