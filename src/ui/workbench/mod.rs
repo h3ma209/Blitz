@@ -2107,7 +2107,7 @@ pub fn Workbench() -> Element {
                             return;
                         };
                         let req_id = entry.draft.id;
-                        ex.name = format!("History {}", entry.at.format("%Y-%m-%d %H:%M"));
+                        ex.name = format!("History {}", entry.at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"));
                         if find_request_across(&collections(), req_id).is_some() {
                             let mut cols = collections();
                             let _ = save_example_to_request(&mut cols, req_id, ex);

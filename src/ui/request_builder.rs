@@ -1237,7 +1237,7 @@ fn ProtocolFields(
                                             {
                                                 let f_dir = frame.direction;
                                                 let f_text = frame.text.clone();
-                                                let f_time = frame.timestamp.format("%H:%M:%S%.3f").to_string();
+                                                let f_time = frame.timestamp.with_timezone(&chrono::Local).format("%H:%M:%S%.3f").to_string();
                                                 let dir_class = match f_dir {
                                                     crate::core::WsDirection::Inbound => "frame-inbound",
                                                     crate::core::WsDirection::Outbound => "frame-outbound",

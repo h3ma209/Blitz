@@ -1316,7 +1316,7 @@ pub fn Sidebar(
                                         Some(_) => "history-status status-err",
                                         None => "history-status status-pending",
                                     };
-                                    let when = entry.at.format("%H:%M:%S").to_string();
+                                    let when = entry.at.with_timezone(&chrono::Local).format("%H:%M:%S").to_string();
                                     rsx! {
                                         div { class: "history-row",
                                             button {
