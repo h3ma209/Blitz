@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{Collection, PerfReport};
@@ -51,50 +52,38 @@ pub fn PerformanceModal(
                 div { class: "perf-config-card",
                     div { class: "perf-form-group",
                         label { class: "perf-label", "Target Collection" }
-                        select {
-                            class: "perf-select",
-                            value: "{selected_col_id().map(|id| id.to_string()).unwrap_or_default()}",
+                        SelectMenu {
+                            class: "perf-select".to_string(),
+                            value: selected_col_id().map(|id| id.to_string()).unwrap_or_default(),
                             disabled: running,
-                            onchange: move |evt: Event<FormData>| {
-                                if let Ok(id) = Uuid::parse_str(&evt.value()) {
+                            on_change: move |v: String| {
+                                if let Ok(id) = Uuid::parse_str(&v) {
                                     selected_col_id.set(Some(id));
                                     selected_req_id.set(None);
                                 }
                             },
-                            for (ci, c) in collections.iter().enumerate() {
-                                option {
-                                    key: "{c.id}-{ci}",
-                                    value: "{c.id}",
-                                    selected: selected_col_id() == Some(c.id),
-                                    "{c.name}"
-                                }
-                            }
+                            options: collections.iter().map(|c| SelectOption::new(c.id.to_string(), c.name.clone())).collect::<Vec<_>>(),
                         }
                     }
 
                     div { class: "perf-form-group",
                         label { class: "perf-label", "Benchmark Target" }
-                        select {
-                            class: "perf-select",
-                            value: "{selected_req_id().map(|id| id.to_string()).unwrap_or_default()}",
+                        SelectMenu {
+                            class: "perf-select".to_string(),
+                            value: selected_req_id().map(|id| id.to_string()).unwrap_or_default(),
                             disabled: running,
-                            onchange: move |evt: Event<FormData>| {
-                                let val = evt.value();
+                            on_change: move |val: String| {
                                 if val.is_empty() {
                                     selected_req_id.set(None);
                                 } else if let Ok(id) = Uuid::parse_str(&val) {
                                     selected_req_id.set(Some(id));
                                 }
                             },
-                            option { value: "", "⚡ All endpoints in collection (sequential loop)" }
-                            for (ri, req) in requests.iter().enumerate() {
-                                option {
-                                    key: "{req.id}-{ri}",
-                                    value: "{req.id}",
-                                    selected: selected_req_id() == Some(req.id),
-                                    "[{req.method.as_str()}] {req.name}"
-                                }
-                            }
+                            options: std::iter::once(SelectOption::new("", "⚡ All endpoints in collection (sequential loop)"))
+                                .chain(requests.iter().map(|r| {
+                                    SelectOption::new(r.id.to_string(), format!("[{}] {}", r.method.as_str(), r.name))
+                                }))
+                                .collect::<Vec<_>>(),
                         }
                     }
                 }

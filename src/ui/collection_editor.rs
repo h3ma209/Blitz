@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{
@@ -141,12 +142,11 @@ pub fn CollectionEditor(
                             p { class: "hint",
                                 "When this collection is selected, switch to the pinned environment automatically."
                             }
-                            select {
-                                class: "input-select",
-                                value: "{collection.pinned_environment_id.map(|id| id.to_string()).unwrap_or_default()}",
-                                onchange: move |evt| {
+                            SelectMenu {
+                                class: "input-select".to_string(),
+                                value: collection.pinned_environment_id.map(|id| id.to_string()).unwrap_or_default(),
+                                on_change: move |val: String| {
                                     let mut c = live_col.peek().clone();
-                                    let val = evt.value();
                                     c.pinned_environment_id = if val.is_empty() {
                                         None
                                     } else if let Ok(id) = Uuid::parse_str(&val) {
@@ -157,15 +157,9 @@ pub fn CollectionEditor(
                                     live_col.set(c.clone());
                                     on_change.call(c);
                                 },
-                                option { value: "", "None (use global env)" }
-                                for (e_idx, env) in environments.iter().enumerate() {
-                                    option {
-                                        key: "{e_idx}-{env.id}",
-                                        value: "{env.id}",
-                                        selected: collection.pinned_environment_id == Some(env.id),
-                                        "{env.name}"
-                                    }
-                                }
+                                options: std::iter::once(SelectOption::new("", "None (use global env)"))
+                                    .chain(environments.iter().map(|e| SelectOption::new(e.id.to_string(), e.name.clone())))
+                                    .collect::<Vec<_>>(),
                             }
 
                             label { class: "col-field-label", "OpenAPI spec (local)" }

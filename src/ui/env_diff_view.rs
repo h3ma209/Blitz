@@ -2,6 +2,7 @@
 //! Side-by-side comparison between environments, drift inspection, and 1-click synchronization.
 
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 use crate::core::{
     compare_environments, export_diff_markdown, sync_all_missing_to_target, sync_var_to_target,
@@ -104,21 +105,15 @@ pub fn EnvDiffView(
             div { class: "env-diff-toolbar",
                 div { class: "env-diff-select-group",
                     label { class: "env-diff-label", "Baseline:" }
-                    select {
-                        class: "env-diff-select",
-                        value: "{baseline.id}",
-                        onchange: move |evt: Event<FormData>| {
-                            if let Ok(id) = Uuid::parse_str(&evt.value()) {
+                    SelectMenu {
+                        class: "env-diff-select".to_string(),
+                        value: baseline.id.to_string(),
+                        on_change: move |v: String| {
+                            if let Ok(id) = Uuid::parse_str(&v) {
                                 baseline_id.set(Some(id));
                             }
                         },
-                        for e in &envs {
-                            option {
-                                value: "{e.id}",
-                                selected: Some(e.id) == baseline_id(),
-                                "{e.name}"
-                            }
-                        }
+                        options: envs.iter().map(|e| SelectOption::new(e.id.to_string(), e.name.clone())).collect::<Vec<_>>(),
                     }
                     button {
                         class: "btn btn-ghost btn-sm env-diff-swap-btn",
@@ -132,21 +127,15 @@ pub fn EnvDiffView(
                         span { "⇄" }
                     }
                     label { class: "env-diff-label", "Target:" }
-                    select {
-                        class: "env-diff-select",
-                        value: "{target.id}",
-                        onchange: move |evt: Event<FormData>| {
-                            if let Ok(id) = Uuid::parse_str(&evt.value()) {
+                    SelectMenu {
+                        class: "env-diff-select".to_string(),
+                        value: target.id.to_string(),
+                        on_change: move |v: String| {
+                            if let Ok(id) = Uuid::parse_str(&v) {
                                 target_id.set(Some(id));
                             }
                         },
-                        for e in &envs {
-                            option {
-                                value: "{e.id}",
-                                selected: Some(e.id) == target_id(),
-                                "{e.name}"
-                            }
-                        }
+                        options: envs.iter().map(|e| SelectOption::new(e.id.to_string(), e.name.clone())).collect::<Vec<_>>(),
                     }
                 }
 

@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 
 use crate::core::{
     AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings, DefaultResponseTab,
@@ -319,10 +320,10 @@ pub fn SettingsPanel(
                                 div { class: "settings-grid-2",
                                     div { class: "settings-field",
                                         label { "Theme" }
-                                        select {
-                                            value: "{theme_select_val}",
-                                            onchange: move |evt: Event<FormData>| {
-                                                let val = evt.value();
+                                        SelectMenu {
+                                            value: theme_select_val.clone(),
+                                            aria_label: "Theme".to_string(),
+                                            on_change: move |val: String| {
                                                 if let Some(cid) = val.strip_prefix("custom:") {
                                                     active_custom_id.set(Some(cid.to_string()));
                                                 } else {
@@ -331,30 +332,23 @@ pub fn SettingsPanel(
                                                     active_custom_id.set(None);
                                                 }
                                             },
-                                            if !custom_list.is_empty() {
-                                                optgroup { label: "Imported VS Code Themes",
-                                                    for ct in custom_list.iter() {
-                                                        option {
-                                                            key: "opt-{ct.id}",
-                                                            value: "custom:{ct.id}",
-                                                            if ct.is_light {
-                                                                "{ct.name} (VS Code · Light)"
-                                                            } else {
-                                                                "{ct.name} (VS Code · Dark)"
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            optgroup { label: "Built-in Themes",
-                                                for t in UiTheme::all() {
-                                                    option {
-                                                        key: "opt-builtin-{t.serde_key()}",
-                                                        value: "builtin:{t.serde_key()}",
-                                                        "{t.label()} — {t.description()}"
-                                                    }
-                                                }
-                                            }
+                                            options: custom_list
+                                                .iter()
+                                                .map(|ct| {
+                                                    SelectOption::new(
+                                                        format!("custom:{}", ct.id),
+                                                        format!("{} (VS Code · {})", ct.name, if ct.is_light { "Light" } else { "Dark" }),
+                                                    )
+                                                    .in_group("Imported VS Code Themes")
+                                                })
+                                                .chain(UiTheme::all().iter().map(|t| {
+                                                    SelectOption::new(
+                                                        format!("builtin:{}", t.serde_key()),
+                                                        format!("{} — {}", t.label(), t.description()),
+                                                    )
+                                                    .in_group("Built-in Themes")
+                                                }))
+                                                .collect::<Vec<_>>(),
                                         }
                                         div { class: "settings-theme-actions",
                                             button {
@@ -432,18 +426,21 @@ pub fn SettingsPanel(
                                     }
                                     div { class: "settings-field",
                                         label { "Accent Intensity" }
-                                        select {
-                                            value: "{accent_str}",
-                                            onchange: move |evt: Event<FormData>| {
-                                                accent.set(match evt.value().as_str() {
+                                        SelectMenu {
+                                            value: accent_str.to_string(),
+                                            aria_label: "Accent intensity".to_string(),
+                                            on_change: move |v: String| {
+                                                accent.set(match v.as_str() {
                                                     "soft" => AccentIntensity::Soft,
                                                     "strong" => AccentIntensity::Strong,
                                                     _ => AccentIntensity::Normal,
                                                 });
                                             },
-                                            option { value: "soft", "Subtle Soft" }
-                                            option { value: "normal", "Standard" }
-                                            option { value: "strong", "High Vibrance" }
+                                            options: vec![
+                                                SelectOption::new("soft", "Subtle Soft"),
+                                                SelectOption::new("normal", "Standard"),
+                                                SelectOption::new("strong", "High Vibrance"),
+                                            ],
                                         }
                                     }
                                 }
@@ -655,63 +652,74 @@ pub fn SettingsPanel(
                                 div { class: "settings-grid-2",
                                     div { class: "settings-field",
                                         label { "Padding Density" }
-                                        select {
-                                            value: "{density_str}",
-                                            onchange: move |evt: Event<FormData>| {
-                                                density.set(match evt.value().as_str() {
+                                        SelectMenu {
+                                            value: density_str.to_string(),
+                                            aria_label: "Density".to_string(),
+                                            on_change: move |v: String| {
+                                                density.set(match v.as_str() {
                                                     "compact" => UiDensity::Compact,
                                                     _ => UiDensity::Comfortable,
                                                 });
                                             },
-                                            option { value: "comfortable", "Comfortable (Standard)" }
-                                            option { value: "compact", "Compact (Dense)" }
+                                            options: vec![
+                                                SelectOption::new("comfortable", "Comfortable (Standard)"),
+                                                SelectOption::new("compact", "Compact (Dense)"),
+                                            ],
                                         }
                                     }
                                     div { class: "settings-field",
                                         label { "Editor Tab Size" }
-                                        select {
-                                            value: "{tab_size_str}",
-                                            onchange: move |evt: Event<FormData>| {
-                                                tab_size.set(UiSettings::clamp_tab_size(
-                                                    evt.value().parse().unwrap_or(2),
-                                                ));
+                                        SelectMenu {
+                                            value: tab_size_str.to_string(),
+                                            aria_label: "Tab size".to_string(),
+                                            on_change: move |v: String| {
+                                                tab_size.set(UiSettings::clamp_tab_size(v.parse().unwrap_or(2)));
                                             },
-                                            option { value: "2", "2 Spaces" }
-                                            option { value: "4", "4 Spaces" }
+                                            options: vec![
+                                                SelectOption::new("2", "2 Spaces"),
+                                                SelectOption::new("4", "4 Spaces"),
+                                            ],
                                         }
                                     }
                                     div { class: "settings-field",
                                         label { "Default Response Tab" }
-                                        select {
-                                            value: "{resp_tab_str}",
-                                            onchange: move |evt: Event<FormData>| {
-                                                default_resp_tab.set(match evt.value().as_str() {
+                                        SelectMenu {
+                                            value: resp_tab_str.to_string(),
+                                            aria_label: "Default response tab".to_string(),
+                                            on_change: move |v: String| {
+                                                default_resp_tab.set(match v.as_str() {
                                                     "raw" => DefaultResponseTab::Raw,
                                                     "headers" => DefaultResponseTab::Headers,
                                                     _ => DefaultResponseTab::Pretty,
                                                 });
                                             },
-                                            option { value: "pretty", "Pretty (Formatted)" }
-                                            option { value: "raw", "Raw Text" }
-                                            option { value: "headers", "Response Headers" }
+                                            options: vec![
+                                                SelectOption::new("pretty", "Pretty (Formatted)"),
+                                                SelectOption::new("raw", "Raw Text"),
+                                                SelectOption::new("headers", "Response Headers"),
+                                            ],
                                         }
                                     }
                                     /* Workbench Split Layout disabled for now
                                     div { class: "settings-field",
                                         label { "Workbench Split Layout" }
-                                        select {
+                                        SelectMenu {
                                             value: match workbench_layout() {
                                                 WorkbenchLayout::Column => "column",
                                                 WorkbenchLayout::Row => "row",
-                                            },
-                                            onchange: move |evt: Event<FormData>| {
-                                                workbench_layout.set(match evt.value().as_str() {
+                                            }
+                                            .to_string(),
+                                            aria_label: "Layout".to_string(),
+                                            on_change: move |v: String| {
+                                                workbench_layout.set(match v.as_str() {
                                                     "row" => WorkbenchLayout::Row,
                                                     _ => WorkbenchLayout::Column,
                                                 });
                                             },
-                                            option { value: "column", "Stacked (Top / Bottom)" }
-                                            option { value: "row", "Side-by-Side (Left / Right)" }
+                                            options: vec![
+                                                SelectOption::new("column", "Stacked (Top / Bottom)"),
+                                                SelectOption::new("row", "Side-by-Side (Left / Right)"),
+                                            ],
                                         }
                                     }
                                     */
@@ -804,18 +812,21 @@ pub fn SettingsPanel(
                                 }
                                 div { class: "settings-field",
                                     label { "Proxy Mode" }
-                                    select {
-                                        value: "{mode_str}",
-                                        onchange: move |evt: Event<FormData>| {
-                                            proxy_mode.set(match evt.value().as_str() {
+                                    SelectMenu {
+                                        value: mode_str.to_string(),
+                                        aria_label: "Proxy mode".to_string(),
+                                        on_change: move |v: String| {
+                                            proxy_mode.set(match v.as_str() {
                                                 "none" => ProxyMode::None,
                                                 "custom" => ProxyMode::Custom,
                                                 _ => ProxyMode::Env,
                                             });
                                         },
-                                        option { value: "env", "System Environment (HTTP_PROXY / HTTPS_PROXY / ALL_PROXY)" }
-                                        option { value: "none", "Direct Connection (No Proxy)" }
-                                        option { value: "custom", "Custom Host & Port" }
+                                        options: vec![
+                                            SelectOption::new("env", "System Environment (HTTP_PROXY / HTTPS_PROXY / ALL_PROXY)"),
+                                            SelectOption::new("none", "Direct Connection (No Proxy)"),
+                                            SelectOption::new("custom", "Custom Host & Port"),
+                                        ],
                                     }
                                 }
                                 if proxy_mode() == ProxyMode::Custom {

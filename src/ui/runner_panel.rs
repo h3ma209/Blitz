@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{Collection, CollectionItem, Environment, HttpMethod, RequestDraft, RequestProtocol};
@@ -255,68 +256,48 @@ pub fn RunnerPanel(
                         div { class: "runner-section-title", "Target & Execution Flow" }
 
                         label { class: "hint", "Collection" }
-                        select {
-                            class: "runner-select",
-                            value: "{sel_col().map(|id| id.to_string()).unwrap_or_default()}",
-                            onchange: move |evt: Event<FormData>| {
-                                if let Ok(id) = Uuid::parse_str(&evt.value()) {
+                        SelectMenu {
+                            class: "runner-select".to_string(),
+                            aria_label: "Collection".to_string(),
+                            value: sel_col().map(|id| id.to_string()).unwrap_or_default(),
+                            on_change: move |v: String| {
+                                if let Ok(id) = Uuid::parse_str(&v) {
                                     sel_col.set(Some(id));
                                     folder_filter.set(None);
                                     excluded_ids.set(HashSet::new());
                                     custom_order.set(Vec::new());
                                 }
                             },
-                            for (ci, c) in collections.iter().enumerate() {
-                                option {
-                                    key: "{c.id}-{ci}",
-                                    value: "{c.id}",
-                                    selected: sel_col() == Some(c.id),
-                                    "{c.name}"
-                                }
-                            }
+                            options: collections.iter().map(|c| SelectOption::new(c.id.to_string(), c.name.clone())).collect::<Vec<_>>(),
                         }
 
                         div { class: "runner-two-col",
                             div { class: "runner-field",
                                 label { class: "hint", "Folder Scope" }
-                                select {
-                                    class: "runner-select",
-                                    value: "{folder_filter().unwrap_or_default()}",
-                                    onchange: move |evt: Event<FormData>| {
-                                        let val = evt.value();
+                                SelectMenu {
+                                    class: "runner-select".to_string(),
+                                    aria_label: "Folder scope".to_string(),
+                                    value: folder_filter().unwrap_or_default(),
+                                    on_change: move |val: String| {
                                         folder_filter.set(if val.is_empty() { None } else { Some(val) });
                                         excluded_ids.set(HashSet::new());
                                         custom_order.set(Vec::new());
                                     },
-                                    option { value: "", selected: folder_filter().is_none(), "All Folders" }
-                                    for (fi, fp) in folder_paths.iter().enumerate() {
-                                        option {
-                                            key: "fp-{fi}",
-                                            value: "{fp}",
-                                            selected: folder_filter().as_deref() == Some(fp.as_str()),
-                                            "{fp}"
-                                        }
-                                    }
+                                    options: std::iter::once(SelectOption::new("", "All Folders"))
+                                        .chain(folder_paths.iter().map(|fp| SelectOption::new(fp.clone(), fp.clone())))
+                                        .collect::<Vec<_>>(),
                                 }
                             }
                             div { class: "runner-field",
                                 label { class: "hint", "Environment" }
-                                select {
-                                    class: "runner-select",
-                                    value: "{sel_env().map(|id| id.to_string()).unwrap_or_default()}",
-                                    onchange: move |evt: Event<FormData>| {
-                                        let v = evt.value();
-                                        sel_env.set(Uuid::parse_str(&v).ok());
-                                    },
-                                    option { value: "", selected: sel_env().is_none(), "No Environment" }
-                                    for (ei, e) in environments.iter().enumerate() {
-                                        option {
-                                            key: "{e.id}-{ei}",
-                                            value: "{e.id}",
-                                            selected: sel_env() == Some(e.id),
-                                            "{e.name}"
-                                        }
-                                    }
+                                SelectMenu {
+                                    class: "runner-select".to_string(),
+                                    aria_label: "Environment".to_string(),
+                                    value: sel_env().map(|id| id.to_string()).unwrap_or_default(),
+                                    on_change: move |v: String| sel_env.set(Uuid::parse_str(&v).ok()),
+                                    options: std::iter::once(SelectOption::new("", "No Environment"))
+                                        .chain(environments.iter().map(|e| SelectOption::new(e.id.to_string(), e.name.clone())))
+                                        .collect::<Vec<_>>(),
                                 }
                             }
                         }
@@ -1087,16 +1068,14 @@ pub fn RunnerResultsView(
                         "Failed ({failed})"
                     }
                     if max_iter > 1 {
-                        select {
-                            class: "runner-iter-select",
-                            value: "{iter_filter()}",
-                            onchange: move |evt: Event<FormData>| {
-                                iter_filter.set(evt.value().parse().unwrap_or(0));
-                            },
-                            option { value: "0", "All Iters ({max_iter})" }
-                            for n in 1..=max_iter {
-                                option { key: "iter-opt-{n}", value: "{n}", "Iter #{n}" }
-                            }
+                        SelectMenu {
+                            class: "runner-iter-select".to_string(),
+                            aria_label: "Iteration".to_string(),
+                            value: iter_filter().to_string(),
+                            on_change: move |v: String| iter_filter.set(v.parse().unwrap_or(0)),
+                            options: std::iter::once(SelectOption::new("0", format!("All Iters ({max_iter})")))
+                                .chain((1..=max_iter).map(|n| SelectOption::new(n.to_string(), format!("Iter #{n}"))))
+                                .collect::<Vec<_>>(),
                         }
                     }
                     input {
