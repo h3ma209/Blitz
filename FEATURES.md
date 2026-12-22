@@ -437,7 +437,7 @@ Top-nav **Cloud** menu + Settings → **Git cloud sync**. Parallel to local `sna
 
 | Item | Behavior |
 |------|----------|
-| Canonical remote | `https://github.com/h3ma209/blitz-cloud.git` (overridable) |
+| Remote | Your own Git repository URL (HTTPS or SSH); required to enable sync unless a local-only repo is linked |
 | Clone path | `{data_dir}/blitz/cloud/` (or custom / Link folder) |
 | On-disk layout | `.blitz/project.json`, `collections/<slug>/` (one `*.request.json` per request), `environments/*.environment.json` |
 | UI | **Cloud** → Clone / Link folder / Status / Pull / Push / Open folder; **Sync** beside env (hidden if no env or **Local**) |

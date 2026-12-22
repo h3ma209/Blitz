@@ -1255,12 +1255,21 @@ mod multi_user_tests {
         assert!(settings.cloud_sync.enabled);
         assert_eq!(settings.cloud_sync.remote_url, origin.to_str().unwrap());
 
-        // Repo with NO origin stays empty (never injects DEFAULT_CLOUD_REMOTE)
+        // Repo with NO origin stays empty (never injects a remote)
         let local_only = init_user_wt(&sb.0, "Solo", "solo@example.com", &origin, "main");
         let _ = git(&local_only, &["remote", "remove", "origin"]);
         let mut settings2 = AppSettings::default();
         let _ = link_folder(&sb.0, &mut settings2, &local_only).unwrap();
         assert!(settings2.cloud_sync.remote_url.is_empty());
+        assert!(!settings2.cloud_sync.missing_remote(&sb.0));
+
+        // Sync on without a URL is incomplete, unless it is such a local-only repo.
+        settings.cloud_sync.remote_url.clear();
+        assert!(settings.cloud_sync.missing_remote(&sb.0));
+        settings.cloud_sync.enabled = false;
+        assert!(!settings.cloud_sync.missing_remote(&sb.0));
+        let blank = crate::core::CloudSyncSettings { enabled: true, ..Default::default() };
+        assert!(blank.missing_remote(&sb.0.join("empty")));
     }
 
     #[test]

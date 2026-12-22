@@ -764,9 +764,6 @@ impl UiSettings {
     }
 }
 
-/// Default GitHub remote for Blitz team sync.
-pub const DEFAULT_CLOUD_REMOTE: &str = "https://github.com/h3ma209/blitz-cloud.git";
-
 /// Recently used Git remote / local clone entry for quick switching in Cloud Settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct RecentGitRepo {
@@ -883,6 +880,17 @@ impl CloudSyncSettings {
         data_root
             .join("cloud-repos")
             .join(crate::core::cloud_sync::remote_storage_dir_name(remote))
+    }
+
+    /// True when sync is on but there is nowhere to sync to. A linked local repository
+    /// that has no `origin` is a supported local-only setup, so it needs no URL.
+    pub fn missing_remote(&self, data_root: &std::path::Path) -> bool {
+        if !self.enabled || !self.remote_url.trim().is_empty() {
+            return false;
+        }
+        let clone = self.resolved_clone_path(data_root);
+        !crate::core::cloud_sync::is_git_repo(&clone)
+            || crate::core::cloud_sync::read_origin_url(&clone).is_some()
     }
 
     /// True if `(other_remote, other_clone)` points to the same Git repository as `self`.

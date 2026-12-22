@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::core::{
     AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings, DefaultResponseTab,
-    MethodColors, ProxyMode, ProxySettings, UiDensity, UiSettings, UiTheme, DEFAULT_CLOUD_REMOTE,
+    MethodColors, ProxyMode, ProxySettings, UiDensity, UiSettings, UiTheme,
 };
 
 #[derive(Clone, PartialEq)]
@@ -195,6 +195,17 @@ pub fn SettingsPanel(
     let cloud_last_status = s_now.cloud_sync.last_status.clone();
     let cloud_last_branch = s_now.cloud_sync.last_branch.clone();
     let default_clone_hint = format!("{data_root_show}/cloud");
+    let mut save_blocked = use_signal(|| false);
+    let remote_missing = use_memo(move || {
+        CloudSyncSettings {
+            enabled: cloud_enabled(),
+            remote_url: cloud_remote(),
+            clone_path: cloud_clone(),
+            ..Default::default()
+        }
+        .missing_remote(std::path::Path::new(&data_root()))
+    });
+    let remote_error = save_blocked() && remote_missing();
 
     let mode_str = match proxy_mode() {
         ProxyMode::Env => "env",
@@ -1015,29 +1026,26 @@ pub fn SettingsPanel(
                                     p { class: "hint", "Point Blitz to your team Git repository and local working folder." }
                                 }
                                 div { class: "settings-field",
-                                    label { "Remote Git Repository URL" }
+                                    label { r#for: "cloud-remote-url",
+                                        "Remote Git Repository URL"
+                                        if cloud_enabled() {
+                                            span { class: "field-required", aria_hidden: "true", " *" }
+                                        }
+                                    }
                                     div { class: "settings-inline-row",
                                         input {
+                                            id: "cloud-remote-url",
                                             r#type: "text",
-                                            placeholder: "{DEFAULT_CLOUD_REMOTE}",
+                                            class: if remote_error { "field-invalid" } else { "" },
+                                            aria_required: "{cloud_enabled()}",
+                                            aria_invalid: "{remote_error}",
+                                            placeholder: "https://github.com/your-org/your-repo.git",
                                             value: "{cloud_remote}",
                                             oninput: move |evt| cloud_remote.set(evt.value()),
                                         }
-                                        button {
-                                            r#type: "button",
-                                            class: "btn btn-secondary btn-sm",
-                                            title: "Fill default team repository URL",
-                                            onclick: move |_| {
-                                                if crate::core::normalize_remote_for_compare(&cloud_remote())
-                                                    != crate::core::normalize_remote_for_compare(DEFAULT_CLOUD_REMOTE)
-                                                {
-                                                    cloud_clone.set(String::new());
-                                                }
-                                                cloud_remote.set(DEFAULT_CLOUD_REMOTE.to_string());
-                                                cloud_enabled.set(true);
-                                            },
-                                            "Default"
-                                        }
+                                    }
+                                    if remote_error {
+                                        p { class: "field-error", "Enter your team's repository URL, or turn off Git Cloud Sync." }
                                     }
                                     p { class: "hint", "HTTPS or SSH Git URL for your shared Blitz workspace. Switching repositories clears previous repo items and loads only the selected repo." }
                                     {
@@ -1284,7 +1292,11 @@ pub fn SettingsPanel(
             }
 
             div { class: "settings-page-actions",
-                span { class: "settings-actions-hint", "Changes take effect when you click Save Changes." }
+                if remote_error {
+                    span { class: "field-error", role: "alert", "Not saved: Remote Git Repository URL is required while Git Cloud Sync is on." }
+                } else {
+                    span { class: "settings-actions-hint", "Changes take effect when you click Save Changes." }
+                }
                 div { class: "settings-actions-btns",
                     button {
                         r#type: "button",
@@ -1298,6 +1310,16 @@ pub fn SettingsPanel(
                     onclick: move |_| {
                         let cur = settings();
                         let remote = cloud_remote().trim().to_string();
+                        // Settings saved incomplete by older versions must not block unrelated tabs.
+                        let cloud_edited = cloud_enabled() != cur.cloud_sync.enabled
+                            || remote != cur.cloud_sync.remote_url
+                            || cloud_clone().trim() != cur.cloud_sync.clone_path;
+                        if remote_missing() && (cloud_edited || active_tab() == SettingsTab::CloudSync) {
+                            save_blocked.set(true);
+                            active_tab.set(SettingsTab::CloudSync);
+                            return;
+                        }
+                        save_blocked.set(false);
                         on_event.call(SettingsEvent::Save(AppSettings {
                             proxy: ProxySettings {
                                 mode: proxy_mode(),

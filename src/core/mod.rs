@@ -143,7 +143,6 @@ pub use settings::{
     default_zoom_percent, AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings,
     DefaultResponseTab, MethodColors, ProxyMode, ProxySettings, RecentGitRepo, RequestSettings,
     ThemeGroup, ThemeSelection, UiDensity, UiSettings, UiTheme, WorkbenchLayout,
-    DEFAULT_CLOUD_REMOTE,
 };
 pub use vscode_theme::{parse_vscode_theme_file, parse_vscode_theme_str, CustomTheme};
 pub use variables::{
