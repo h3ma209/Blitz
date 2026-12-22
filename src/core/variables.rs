@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use uuid::Uuid;
 
 use super::collection::Collection;
+use super::dynamic_vars::{resolve_dynamic_var, DYNAMIC_VAR_NAMES};
 use super::environment::{EnvVar, Environment};
 use super::request::KeyValue;
 use super::vault::{resolve_vault_key, VaultStore};
@@ -373,33 +374,7 @@ impl VariableContext {
             });
         }
 
-        let dynamic_names = [
-            "$guid",
-            "$randomUUID",
-            "$timestamp",
-            "$timestampMs",
-            "$isoTimestamp",
-            "$date",
-            "$randomInt",
-            "$randomEmail",
-            "$randomFullName",
-            "$randomFirstName",
-            "$randomLastName",
-            "$randomCity",
-            "$randomCountry",
-            "$randomIP",
-            "$randomDomain",
-            "$randomUserAgent",
-            "$randomSlug",
-            "$randomBoolean",
-            "$randomPrice",
-            "$randomAlphaNumeric",
-            "$randomPhoneNumber",
-            "$randomWord",
-            "$randomColor",
-            "$randomHexColor",
-        ];
-        for d in dynamic_names {
+        for d in DYNAMIC_VAR_NAMES {
             if needle.is_empty() || d.to_lowercase().starts_with(&needle) {
                 out.push(VariableSuggestion {
                     label: d.to_string(),
@@ -409,7 +384,8 @@ impl VariableContext {
             }
         }
 
-        out.sort_by_key(|a| a.label.to_lowercase());
+        // The user's own variables first: there are over a hundred dynamic ones.
+        out.sort_by_key(|a| (a.scope == VarResolveScope::Dynamic, a.label.to_lowercase()));
         out
     }
 
@@ -660,101 +636,6 @@ impl VariableContext {
         }
 
         current
-    }
-}
-
-/// Resolve Postman-compatible dynamic / faker pseudo-variables (e.g. `{{$guid}}`, `{{$timestamp}}`).
-pub fn resolve_dynamic_var(name: &str) -> Option<String> {
-    let key = name.trim().to_lowercase();
-    match key.as_str() {
-        "$guid" | "$randomuuid" => Some(Uuid::new_v4().to_string()),
-        "$timestamp" => Some(chrono::Utc::now().timestamp().to_string()),
-        "$timestampms" => Some(chrono::Utc::now().timestamp_millis().to_string()),
-        "$isotimestamp" => Some(chrono::Utc::now().to_rfc3339()),
-        "$date" => Some(chrono::Utc::now().format("%Y-%m-%d").to_string()),
-        "$randomint" => {
-            let n = (Uuid::new_v4().as_u128() % 1000) + 1;
-            Some(n.to_string())
-        }
-        "$randomemail" => {
-            let u = Uuid::new_v4().to_string();
-            Some(format!("user_{}@example.com", &u[..8]))
-        }
-        "$randomfirstname" => {
-            let list = ["Alice", "Bob", "Carol", "David", "Emma", "Frank", "Grace", "Henry", "Ivy", "Jack"];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomlastname" => {
-            let list = ["Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Taylor", "Wilson"];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomfullname" => {
-            let first = resolve_dynamic_var("$randomfirstname")?;
-            let last = resolve_dynamic_var("$randomlastname")?;
-            Some(format!("{first} {last}"))
-        }
-        "$randomcity" => {
-            let list = ["New York", "London", "Tokyo", "Paris", "Berlin", "Sydney", "San Francisco", "Toronto", "Singapore", "Amsterdam"];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomcountry" => {
-            let list = ["United States", "United Kingdom", "Germany", "Japan", "France", "Canada", "Australia", "Netherlands", "Sweden", "Singapore"];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomip" | "$randomipv4" => {
-            let u = Uuid::new_v4().as_u128();
-            Some(format!("{}.{}.{}.{}", (u & 0xff).max(1), ((u >> 8) & 0xff), ((u >> 16) & 0xff), ((u >> 24) & 0xff).max(1)))
-        }
-        "$randomboolean" => {
-            let b = (Uuid::new_v4().as_u128() & 1) == 0;
-            Some(b.to_string())
-        }
-        "$randomprice" => {
-            let n = (Uuid::new_v4().as_u128() % 9900) + 100;
-            Some(format!("{}.{:02}", n / 100, n % 100))
-        }
-        "$randomalphanumeric" => {
-            let s = Uuid::new_v4().to_string().replace('-', "");
-            Some(s[..10].to_string())
-        }
-        "$randomphonenumber" => {
-            let n = (Uuid::new_v4().as_u128() % 9000) + 1000;
-            Some(format!("+1-555-{:04}", n))
-        }
-        "$randomword" => {
-            let list = ["lorem", "payload", "service", "cluster", "gateway", "token", "request", "client", "response", "metric", "pipeline"];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomdomain" => {
-            let s = Uuid::new_v4().to_string();
-            Some(format!("svc-{}.example.com", &s[..6]))
-        }
-        "$randomuseragent" => {
-            let list = [
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
-                "Blitz-Client/0.2 (+https://github.com/h3ma209/Blitz)",
-            ];
-            let idx = (Uuid::new_v4().as_u128() as usize) % list.len();
-            Some(list[idx].to_string())
-        }
-        "$randomslug" => {
-            let w1 = resolve_dynamic_var("$randomword")?;
-            let w2 = resolve_dynamic_var("$randomword")?;
-            let n = (Uuid::new_v4().as_u128() % 900) + 100;
-            Some(format!("{w1}-{w2}-{n}"))
-        }
-        "$randomcolor" | "$randomhexcolor" => {
-            let u = Uuid::new_v4().as_u128();
-            Some(format!("#{:06x}", u & 0xffffff))
-        }
-        _ => None,
     }
 }
 
@@ -1085,7 +966,7 @@ mod tests {
         // 3. {{$randomInt}}
         let ri = ctx.resolve_string("{{$randomInt}}");
         let n: u32 = ri.parse().expect("random int integer");
-        assert!((1..=1000).contains(&n));
+        assert!((0..=1000).contains(&n));
 
         // 4. {{$randomEmail}}
         let em = ctx.resolve_string("{{$randomEmail}}");
@@ -1098,7 +979,7 @@ mod tests {
         assert!(ctx.resolve_string("{{$randomDomain}}").ends_with(".example.com"));
         assert!(ctx.resolve_string("{{$randomSlug}}").contains('-'));
         let ua = ctx.resolve_string("{{$randomUserAgent}}");
-        assert!(ua.contains("Mozilla/") || ua.contains("Blitz-Client/"), "unexpected UA: {ua}");
+        assert!(ua.contains("Mozilla/"), "unexpected UA: {ua}");
         assert_eq!(ctx.resolve_string("{{$randomHexColor}}").len(), 7);
 
         // 6. Autocomplete suggestions include dynamic variables

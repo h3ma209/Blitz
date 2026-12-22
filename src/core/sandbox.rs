@@ -108,6 +108,13 @@ pub fn normalize_smart_quotes(code: &str) -> String {
         .replace(['‘', '’', '‚', '‹', '›'], "'")
 }
 
+/// `undefined` for unknown names, so lookup falls through to the user's variables.
+fn np_dynamic_var_native(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let name = args.get_or_undefined(0).to_string(ctx)?.to_std_string_escaped();
+    Ok(super::dynamic_vars::resolve_dynamic_var(&name)
+        .map_or_else(JsValue::undefined, |v| JsValue::from(js_string!(v))))
+}
+
 // shortcut: leaked realm per thread. Dropping Boa Context underflows boa_gc, and Context is !Send so it cannot move to a pool. Implicit globals (`x = 1`) still leak across scripts on that thread.
 thread_local! {
     static JS_REALM: *mut Context = {
@@ -125,6 +132,7 @@ fn register_host_fns(context: &mut Context) -> Result<(), String> {
             1usize,
             np_http_native as fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>,
         ),
+        ("__np_dynamicVar", 1, np_dynamic_var_native),
         ("__np_sha256_hex", 1, np_sha256_hex_native),
         ("__np_hmac_sha256_b64", 2, np_hmac_sha256_b64_native),
         ("__np_hash", 2, np_hash_native),
@@ -206,68 +214,6 @@ function __scope(name) {{
       __np.scopes[name] = {{}};
     }}
   }};
-}}
-function __np_dynamicVar(key) {{
-  key = String(key || "").toLowerCase();
-  switch (key) {{
-    case "$guid":
-    case "$randomuuid":
-      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {{
-        var r = Math.random() * 16 | 0;
-        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-      }});
-    case "$timestamp":
-      return String(Math.floor(Date.now() / 1000));
-    case "$timestampms":
-      return String(Date.now());
-    case "$isotimestamp":
-      return new Date().toISOString();
-    case "$date":
-      return new Date().toISOString().slice(0, 10);
-    case "$randomint":
-      return String(Math.floor(Math.random() * 1000) + 1);
-    case "$randomemail":
-      return "user_" + Math.random().toString(36).substring(2, 10) + "@example.com";
-    case "$randomfirstname":
-      var fnames = ["Alice", "Bob", "Carol", "David", "Emma", "Frank", "Grace", "Henry"];
-      return fnames[Math.floor(Math.random() * fnames.length)];
-    case "$randomlastname":
-      var lnames = ["Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller"];
-      return lnames[Math.floor(Math.random() * lnames.length)];
-    case "$randomfullname":
-      return __np_dynamicVar("$randomfirstname") + " " + __np_dynamicVar("$randomlastname");
-    case "$randomcity":
-      var cities = ["New York", "London", "Tokyo", "Paris", "Berlin", "Sydney", "San Francisco"];
-      return cities[Math.floor(Math.random() * cities.length)];
-    case "$randomcountry":
-      var countries = ["United States", "United Kingdom", "Germany", "Japan", "France", "Canada"];
-      return countries[Math.floor(Math.random() * countries.length)];
-    case "$randomip":
-    case "$randomipv4":
-      return Math.floor(Math.random() * 255 + 1) + "." + Math.floor(Math.random() * 255) + "." + Math.floor(Math.random() * 255) + "." + Math.floor(Math.random() * 255 + 1);
-    case "$randomboolean":
-      return Math.random() < 0.5 ? "true" : "false";
-    case "$randomprice":
-      return (Math.random() * 1000 + 1).toFixed(2);
-    case "$randomalphanumeric":
-      return Math.random().toString(36).substring(2, 12);
-    case "$randomword":
-      var words = ["lorem", "payload", "service", "cluster", "gateway", "token", "request"];
-      return words[Math.floor(Math.random() * words.length)];
-    case "$randomphonenumber":
-      return "+1-555-" + Math.floor(1000 + Math.random() * 9000);
-    case "$randomdomain":
-      return "svc-" + Math.random().toString(36).substring(2, 8) + ".example.com";
-    case "$randomuseragent":
-      return "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-    case "$randomslug":
-      return __np_dynamicVar("$randomword") + "-" + __np_dynamicVar("$randomword") + "-" + Math.floor(100 + Math.random() * 900);
-    case "$randomcolor":
-    case "$randomhexcolor":
-      return '#' + ("000000" + Math.floor(Math.random() * 16777215).toString(16)).slice(-6);
-    default:
-      return undefined;
-  }}
 }}
 function __np_lookupVar(key) {{
   key = String(key).trim();
@@ -2081,6 +2027,9 @@ mod tests {
 
             var replaced = pm.variables.replaceIn("hello {{$randomEmail}} - {{$timestamp}}");
             if (replaced.indexOf("@example.com") === -1) throw new Error("replaceIn email failed: " + replaced);
+            var company = pm.variables.replaceIn("{{$randomCompanyName}}");
+            if (!company || company.indexOf("{{") >= 0) throw new Error("company: " + company);
+            if (pm.variables.replaceIn("{{$nope}}") !== "{{$nope}}") throw new Error("unknown name was replaced");
             "#,
             "pre-request",
             &mut ctx,
