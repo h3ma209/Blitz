@@ -235,15 +235,18 @@ fn run_collection_cli(args: &[String]) -> i32 {
         ) {
             Ok(view) => {
                 let tests_fail = view.test_results.iter().filter(|t| !t.passed).count();
-                let ok = view.error.is_none() && view.status < 400 && tests_fail == 0;
+                let err = view.error.clone().or_else(|| view.script_error.clone());
+                let ok = err.is_none() && view.status < 400 && tests_fail == 0;
                 if !ok {
                     failed += 1;
                 }
                 if reporter == "text" {
                     if !ok {
                         eprintln!(
-                            "FAIL status={} tests_fail={tests_fail} err={:?}",
-                            view.status, view.error
+                            "{} status={} tests_fail={tests_fail} err={:?}",
+                            if err.is_some() { "ERROR" } else { "FAIL" },
+                            view.status,
+                            err
                         );
                     } else {
                         eprintln!("OK {} ({} ms)", view.status, view.elapsed_ms);
@@ -271,7 +274,7 @@ fn run_collection_cli(args: &[String]) -> i32 {
                             Some(view.elapsed_ms)
                         },
                         passed: ok,
-                        error: view.error.clone(),
+                        error: err,
                         test_results: view.test_results.clone(),
                         folder_path: String::new(),
                         response_headers: vec![],

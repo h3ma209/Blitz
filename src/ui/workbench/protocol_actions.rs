@@ -429,6 +429,7 @@ pub fn run_protocol_action(mut st: WorkbenchState, action: String) {
                                 visualizer_html: String::new(),
                                 sent_headers: headers,
                                 sent_body: body_opt,
+                                script_error: None,
                             });
                             let mut map = st.responses.peek().clone();
                             map.insert(req_id, resp_view.clone());

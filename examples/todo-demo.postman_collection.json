@@ -542,6 +542,30 @@
                 "header": [],
                 "url": "{{baseUrl}}/todos/1"
               }
+            },
+            {
+              "name": "Broken test script",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Throws a ReferenceError: the script itself is broken, not the assertion.",
+                      "const data = pm.response.json();",
+                      "pm.test(\"title is present\", function () {",
+                      "    pm.expect(data.title).to.be.a(\"string\");",
+                      "});",
+                      "notDefinedHelper(data);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/todos/1"
+              }
             }
           ],
           "description": "Fails on purpose: shows FAIL rows, Re-run Failed and Stop on first error."

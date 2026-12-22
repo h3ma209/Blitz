@@ -249,7 +249,7 @@ fn response_console_line(msg: &str, status: u16) -> ConsoleLine {
 }
 
 fn item_passed(view: &ResponseView) -> bool {
-    if view.error.is_some() {
+    if view.error.is_some() || view.script_error.is_some() {
         return false;
     }
     if view.status_text == "SKIPPED" {
@@ -779,7 +779,7 @@ pub fn run_collection_with_config(
                             status: Some(view.status),
                             elapsed_ms: Some(view.elapsed_ms),
                             passed,
-                            error: view.error.clone(),
+                            error: view.error.clone().or_else(|| view.script_error.clone()),
                             test_results: view.test_results.clone(),
                             response_headers: view.headers.clone(),
                             response_preview: preview_snippet(&view.body, 2000),
@@ -957,6 +957,39 @@ mod tests {
         assert_eq!(rep.total_assertions(), 3);
         assert_eq!(rep.passed_assertions(), 2);
         assert_eq!(rep.failed_assertions(), 1);
+    }
+
+    #[test]
+    fn throwing_test_script_is_an_error_on_a_200_response() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+        });
+        let mut col = Collection::new("Broken script");
+        col.add_request(RequestDraft {
+            name: "Broken".into(),
+            url,
+            test_script: "pm.test('ok', () => {}); notDefinedHelper();".into(),
+            ..Default::default()
+        });
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &RunnerConfig::default(),
+        );
+        server.join().unwrap();
+        let r = &rep.results[0];
+        assert_eq!(r.status, Some(200));
+        assert!(!r.passed);
+        assert!(r.error.as_deref().unwrap_or("").contains("notDefinedHelper"), "{:?}", r.error);
     }
 
     #[test]

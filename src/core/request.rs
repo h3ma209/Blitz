@@ -823,6 +823,9 @@ pub struct ResponseView {
     /// Exact request body sent over the wire.
     #[serde(default)]
     pub sent_body: Option<String>,
+    /// A pre-request or test script threw. The response itself may be fine.
+    #[serde(default)]
+    pub script_error: Option<String>,
 }
 
 /// Body bytes kept in `snapshot.json`. Full body stays in memory for the session.
@@ -880,6 +883,7 @@ pub fn compact_response_for_disk(view: &ResponseView) -> ResponseView {
             .as_ref()
             .filter(|b| b.len() <= 64 * 1024)
             .cloned(),
+        script_error: view.script_error.clone(),
     }
 }
 
@@ -904,6 +908,7 @@ impl ResponseView {
             visualizer_html: String::new(),
             sent_headers: vec![],
             sent_body: None,
+            script_error: None,
         }
     }
 }

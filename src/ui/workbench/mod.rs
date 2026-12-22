@@ -1219,6 +1219,7 @@ pub fn Workbench() -> Element {
                 visualizer_html: String::new(),
                 sent_headers: vec![],
                 sent_body: None,
+                script_error: None,
             });
             let mut resp_map = responses();
             resp_map.insert(cur_id, cancel_view.clone());
@@ -1344,6 +1345,7 @@ pub fn Workbench() -> Element {
                             } else {
                                 Some(body_for_view.clone())
                             },
+                            script_error: None,
                         }
                     }
                     Err(e) => ResponseView::error(format!("join: {e}"), vec![]),
@@ -1550,6 +1552,7 @@ pub fn Workbench() -> Element {
                         visualizer_html: String::new(),
                         sent_headers: vec![],
                         sent_body: None,
+                        script_error: None,
                     },
                     jar,
                     ctx,
