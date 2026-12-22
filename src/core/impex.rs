@@ -5,6 +5,7 @@
 //! OpenAPI 3 JSON + YAML happy-path.
 //! **Not supported:** proto/gRPC full, RAML/WSDL, rich description HTML.
 
+use std::collections::HashSet;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -1578,38 +1579,52 @@ fn merge_request_in_place(existing: &mut RequestDraft, incoming: RequestDraft) {
     }
 }
 
-fn find_matching_request_idx(items: &[CollectionItem], inc: &RequestDraft) -> Option<usize> {
-    if let Some(pos) = items
-        .iter()
-        .position(|i| matches!(i, CollectionItem::Request(r) if r.id == inc.id))
+/// `claimed`: existing requests already merged in this pass. `incoming_names`: names of
+/// the incoming requests at this level; the URL-only fallback leaves those alone, so two
+/// requests that share a URL (e.g. "Failing test" and "Broken test script") don't merge.
+fn find_matching_request_idx(
+    items: &[CollectionItem],
+    inc: &RequestDraft,
+    claimed: &HashSet<usize>,
+    incoming_names: &HashSet<String>,
+) -> Option<usize> {
+    let free = |pos: &usize| !claimed.contains(pos);
+    let pos_of = |pred: &dyn Fn(&RequestDraft) -> bool| {
+        items.iter().enumerate().position(|(i, it)| {
+            free(&i) && matches!(it, CollectionItem::Request(r) if pred(r))
+        })
+    };
+    if let Some(pos) = pos_of(&|r| r.id == inc.id)
     {
         return Some(pos);
     }
     let inc_url = normalize_url_key(&inc.url);
     if !inc_url.is_empty() {
-        if let Some(pos) = items.iter().position(|i| {
-            matches!(i, CollectionItem::Request(r)
-                if r.protocol == inc.protocol
+        if let Some(pos) = pos_of(&|r| {
+            r.protocol == inc.protocol
                 && r.method == inc.method
                 && normalize_url_key(&r.url) == inc_url
-                && r.name.trim().eq_ignore_ascii_case(inc.name.trim()))
-        }) {
-            return Some(pos);
-        }
-        if let Some(pos) = items.iter().position(|i| {
-            matches!(i, CollectionItem::Request(r)
-                if r.protocol == inc.protocol
-                && r.method == inc.method
-                && normalize_url_key(&r.url) == inc_url)
+                && r.name.trim().eq_ignore_ascii_case(inc.name.trim())
         }) {
             return Some(pos);
         }
     }
-    items.iter().position(|i| {
-        matches!(i, CollectionItem::Request(r)
-            if !inc.name.trim().is_empty()
+    if let Some(pos) = pos_of(&|r| {
+        !inc.name.trim().is_empty()
             && r.name.trim().eq_ignore_ascii_case(inc.name.trim())
-            && r.method == inc.method)
+            && r.method == inc.method
+    }) {
+        return Some(pos);
+    }
+    if inc_url.is_empty() {
+        return None;
+    }
+    // Renamed request: same method and URL, and its old name is not being imported.
+    pos_of(&|r| {
+        r.protocol == inc.protocol
+            && r.method == inc.method
+            && normalize_url_key(&r.url) == inc_url
+            && !incoming_names.contains(&r.name.trim().to_lowercase())
     })
 }
 
@@ -1618,10 +1633,19 @@ fn merge_items_recursive(
     incoming: Vec<CollectionItem>,
     stats: &mut UpsertCollectionResult,
 ) {
+    let incoming_names: HashSet<String> = incoming
+        .iter()
+        .filter_map(|i| match i {
+            CollectionItem::Request(r) => Some(r.name.trim().to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let mut claimed = HashSet::new();
     for item in incoming {
         match item {
             CollectionItem::Request(inc_req) => {
-                if let Some(pos) = find_matching_request_idx(existing, &inc_req) {
+                if let Some(pos) = find_matching_request_idx(existing, &inc_req, &claimed, &incoming_names) {
+                    claimed.insert(pos);
                     if let CollectionItem::Request(cur_req) = &mut existing[pos] {
                         merge_request_in_place(cur_req, inc_req);
                         stats.updated_requests += 1;
@@ -2142,6 +2166,31 @@ mod tests {
         // Check user custom headers are preserved
         assert!(req.headers.iter().any(|h| h.key == "Authorization" && h.value == "{{ttoken_hakki}}"));
         assert!(req.headers.iter().any(|h| h.key == "x-auth-host" && h.value == "snbhakki.rcell.me"));
+    }
+
+    #[test]
+    fn upsert_keeps_requests_that_share_a_url_apart() {
+        let req = |name: &str| format!(r#"{{"name":"{name}","request":{{"method":"GET","url":"{{{{baseUrl}}}}/todos/1"}}}}"#);
+        let col = |items: &[&str]| {
+            let items: Vec<String> = items.iter().map(|n| req(n)).collect();
+            format!(r#"{{"info":{{"name":"Demo"}},"item":[{}]}}"#, items.join(","))
+        };
+        let mut ws = Vec::new();
+        upsert_collection(&mut ws, import_collection_v21(&col(&["Failing test"])).unwrap());
+        // Order matters for a greedy matcher: try both.
+        for order in [["Failing test", "Broken test script"], ["Broken test script", "Failing test"]] {
+            let mut ws = ws.clone();
+            let stats = upsert_collection(&mut ws, import_collection_v21(&col(&order)).unwrap());
+            assert_eq!((stats.updated_requests, stats.added_requests), (1, 1), "{order:?}");
+            let names: Vec<_> = ws[0].items.iter().map(|i| match i {
+                CollectionItem::Request(r) => r.name.clone(),
+                _ => String::new(),
+            }).collect();
+            assert!(names.contains(&"Failing test".to_string()) && names.contains(&"Broken test script".to_string()), "{names:?}");
+        }
+        // A renamed request (same URL, old name gone) still updates in place.
+        let stats = upsert_collection(&mut ws, import_collection_v21(&col(&["Fails on purpose"])).unwrap());
+        assert_eq!((stats.updated_requests, stats.added_requests), (1, 0));
     }
 
     #[test]
