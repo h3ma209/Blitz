@@ -2270,8 +2270,9 @@ pub fn Workbench() -> Element {
     };
     let custom_theme_css = ui.custom_theme_inline_css();
     let method_colors_css = ui.method_colors_inline_css();
+    let appearance_css = ui.appearance_inline_css();
     let shell_style = format!(
-        "--fs-base: {}px; --fs-body: {}px; --fs-input: {}px; --fs-editor: {}px; --fs-response: {}px; --sidebar-w: {}px; --editor-tab-size: {}; --bar-h: {}px; {custom_theme_css} {method_colors_css}",
+        "--fs-base: {}px; --fs-body: {}px; --fs-input: {}px; --fs-editor: {}px; --fs-response: {}px; --sidebar-w: {}px; --editor-tab-size: {}; --bar-h: {}px; {custom_theme_css} {appearance_css} {method_colors_css}",
         ui.ui_font_size_px,
         ui.ui_font_size_px,
         ui.input_font_size_px,

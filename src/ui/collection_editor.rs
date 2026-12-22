@@ -3,8 +3,8 @@ use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{
-    mark_collection_spec_synced, reconcile_openapi3_collection, AuthConfig, Collection,
-    Environment, KeyValue, VariableContext,
+    generate_crud_folder, mark_collection_spec_synced, reconcile_openapi3_collection, AuthConfig,
+    Collection, Environment, KeyValue, VariableContext,
 };
 use crate::runtime::{run_collection_with_config, RunnerConfig, RunnerReport};
 use crate::ui::request_builder::{AuthEditor, ScriptsEditor};
@@ -44,6 +44,10 @@ pub fn CollectionEditor(
     let mut runner_running = use_signal(|| false);
     let mut runner_report = use_signal(|| None::<RunnerReport>);
     let mut status_toast = use_signal(String::new);
+    let mut crud_base_url = use_signal(|| "{{baseUrl}}".to_string());
+    let mut crud_resource = use_signal(String::new);
+    let mut crud_id_param = use_signal(|| "id".to_string());
+    let mut crud_status = use_signal(String::new);
     let mut live_col = use_signal(|| collection.clone());
     if *live_col.peek() != collection {
         live_col.set(collection.clone());
@@ -371,6 +375,84 @@ pub fn CollectionEditor(
                                             span { "Copy Swagger" }
                                         }
                                     }
+                                }
+                            }
+
+                            div {
+                                class: "col-doc-export-card",
+                                style: "margin-top: 16px; padding: 14px 16px; background: var(--bg-surface-elevated); border: var(--glass-border); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 10px;",
+                                div {
+                                    h4 { class: "col-doc-export-title",
+                                        super::icons::ActionIcon { name: "plus", size: 15 }
+                                        span { "Generate REST CRUD Requests" }
+                                    }
+                                    p { class: "hint", style: "margin: 0;",
+                                        "Create a folder with GET, GET /:id, POST, PUT /:id, PATCH /:id, and DELETE /:id from a resource pattern."
+                                    }
+                                }
+                                div { style: "display: grid; grid-template-columns: 2fr 1.5fr 1fr; gap: 8px;",
+                                    div {
+                                        label { class: "col-field-label", style: "margin-top: 0;", "Base URL" }
+                                        input {
+                                            class: "input-text",
+                                            placeholder: "{{baseUrl}}",
+                                            value: "{crud_base_url()}",
+                                            oninput: move |evt| crud_base_url.set(evt.value()),
+                                        }
+                                    }
+                                    div {
+                                        label { class: "col-field-label", style: "margin-top: 0;", "Resource path" }
+                                        input {
+                                            class: "input-text",
+                                            placeholder: "users or v1/users",
+                                            value: "{crud_resource()}",
+                                            oninput: move |evt| crud_resource.set(evt.value()),
+                                        }
+                                    }
+                                    div {
+                                        label { class: "col-field-label", style: "margin-top: 0;", "ID param" }
+                                        input {
+                                            class: "input-text",
+                                            placeholder: "id",
+                                            value: "{crud_id_param()}",
+                                            oninput: move |evt| crud_id_param.set(evt.value()),
+                                        }
+                                    }
+                                }
+                                div { style: "display: flex; align-items: center; justify-content: space-between; gap: 10px;",
+                                    span { class: "hint", style: "margin: 0; font-family: var(--font-mono);",
+                                        {
+                                            let b = crud_base_url().trim().trim_end_matches('/').to_string();
+                                            let b = if b.is_empty() { "{{baseUrl}}".to_string() } else { b };
+                                            let r = crud_resource().trim().trim_matches('/').to_string();
+                                            let r = if r.is_empty() { "items".to_string() } else { r };
+                                            let p = crud_id_param().trim().trim_matches(|c| matches!(c, ':' | '{' | '}' | '/')).to_string();
+                                            let p = if p.is_empty() { "id".to_string() } else { p };
+                                            format!("{b}/{r}  ·  {b}/{r}/:{p}")
+                                        }
+                                    }
+                                    button {
+                                        class: "btn btn-primary btn-sm",
+                                        r#type: "button",
+                                        onclick: move |_| {
+                                            let folder = generate_crud_folder(
+                                                &crud_base_url(),
+                                                &crud_resource(),
+                                                &crud_id_param(),
+                                            );
+                                            let name = folder.name.clone();
+                                            let count = folder.items.len();
+                                            let mut c = live_col.peek().clone();
+                                            c.add_folder(folder);
+                                            live_col.set(c.clone());
+                                            on_change.call(c);
+                                            crud_status.set(format!("Added folder «{name}» with {count} CRUD requests"));
+                                        },
+                                        "Generate CRUD Folder"
+                                    }
+                                }
+                                if !crud_status().is_empty() {
+                                    p { class: "hint", style: "margin: 0;", "{crud_status()}" }
                                 }
                             }
                         }

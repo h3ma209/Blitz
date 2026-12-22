@@ -477,6 +477,126 @@ impl MethodColors {
     }
 }
 
+/// UI sans-serif font stack override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiFontFamily {
+    #[default]
+    Default,
+    System,
+    Rounded,
+    Mono,
+}
+
+impl UiFontFamily {
+    pub fn serde_key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::System => "system",
+            Self::Rounded => "rounded",
+            Self::Mono => "mono",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "system" => Self::System,
+            "rounded" => Self::Rounded,
+            "mono" => Self::Mono,
+            _ => Self::Default,
+        }
+    }
+
+    pub fn css_value(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::System => Some("system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"),
+            Self::Rounded => Some("ui-rounded, \"SF Pro Rounded\", \"Segoe UI\", system-ui, sans-serif"),
+            Self::Mono => Some("var(--mono)"),
+        }
+    }
+}
+
+/// Code / editor monospace font stack override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonoFontFamily {
+    #[default]
+    Default,
+    SfMono,
+    FiraCode,
+    SystemMono,
+}
+
+impl MonoFontFamily {
+    pub fn serde_key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::SfMono => "sf_mono",
+            Self::FiraCode => "fira_code",
+            Self::SystemMono => "system_mono",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "sf_mono" => Self::SfMono,
+            "fira_code" => Self::FiraCode,
+            "system_mono" => Self::SystemMono,
+            _ => Self::Default,
+        }
+    }
+
+    pub fn css_value(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::SfMono => Some("\"SF Mono\", \"Menlo\", \"Monaco\", ui-monospace, monospace"),
+            Self::FiraCode => Some("\"Fira Code\", \"Cascadia Code\", \"JetBrains Mono\", ui-monospace, monospace"),
+            Self::SystemMono => Some("ui-monospace, \"SFMono-Regular\", \"Consolas\", \"Liberation Mono\", monospace"),
+        }
+    }
+}
+
+/// Global corner radius preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerRadius {
+    Sharp,
+    #[default]
+    Rounded,
+    Soft,
+}
+
+impl CornerRadius {
+    pub fn serde_key(self) -> &'static str {
+        match self {
+            Self::Sharp => "sharp",
+            Self::Rounded => "rounded",
+            Self::Soft => "soft",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "sharp" => Self::Sharp,
+            "soft" => Self::Soft,
+            _ => Self::Rounded,
+        }
+    }
+
+    pub fn css_vars(self) -> &'static str {
+        match self {
+            Self::Sharp => "--radius-sm: 2px; --radius-md: 3px; --radius: 4px; --radius-lg: 6px; ",
+            Self::Rounded => "",
+            Self::Soft => "--radius-sm: 8px; --radius-md: 12px; --radius: 14px; --radius-lg: 18px; ",
+        }
+    }
+}
+
+fn default_editor_line_height_pct() -> u32 {
+    UiSettings::DEFAULT_LINE_HEIGHT_PCT
+}
+
 /// Font sizes + shell layout prefs (persisted in snapshot).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiSettings {
@@ -555,6 +675,21 @@ pub struct UiSettings {
     /// Optional per-HTTP-method color overrides (`#rrggbb`). Empty = theme default.
     #[serde(default, skip_serializing_if = "MethodColors::is_empty")]
     pub method_colors: MethodColors,
+    /// Optional custom UI accent color override (`#rrggbb`). None = theme default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
+    /// UI sans-serif font family preset.
+    #[serde(default)]
+    pub ui_font_family: UiFontFamily,
+    /// Editor / code monospace font family preset.
+    #[serde(default)]
+    pub mono_font_family: MonoFontFamily,
+    /// Global corner radius preset.
+    #[serde(default)]
+    pub corner_radius: CornerRadius,
+    /// Body / editor line height as percentage (default 145 = 1.45, range 120..=200).
+    #[serde(default = "default_editor_line_height_pct")]
+    pub editor_line_height_pct: u32,
 }
 
 impl Default for UiSettings {
@@ -585,6 +720,11 @@ impl Default for UiSettings {
             toolbar_height_px: default_toolbar_height_px(),
             console_log_error_payloads: default_console_log_error_payloads(),
             method_colors: MethodColors::default(),
+            accent_color: None,
+            ui_font_family: UiFontFamily::default(),
+            mono_font_family: MonoFontFamily::default(),
+            corner_radius: CornerRadius::default(),
+            editor_line_height_pct: default_editor_line_height_pct(),
         }
     }
 }
@@ -609,6 +749,13 @@ impl UiSettings {
     pub const ZOOM_MIN_PERCENT: u32 = 50;
     pub const ZOOM_MAX_PERCENT: u32 = 200;
     pub const ZOOM_STEP_PERCENT: u32 = 10;
+    pub const LINE_HEIGHT_MIN_PCT: u32 = 120;
+    pub const LINE_HEIGHT_MAX_PCT: u32 = 200;
+    pub const DEFAULT_LINE_HEIGHT_PCT: u32 = 145;
+
+    pub fn clamp_line_height_pct(pct: u32) -> u32 {
+        pct.clamp(Self::LINE_HEIGHT_MIN_PCT, Self::LINE_HEIGHT_MAX_PCT)
+    }
 
     pub fn clamp_toolbar_height(px: u32) -> u32 {
         px.clamp(Self::TOOLBAR_MIN_PX, Self::TOOLBAR_MAX_PX)
@@ -673,12 +820,36 @@ impl UiSettings {
             }
         }
         self.method_colors = self.method_colors.sanitized();
+        self.accent_color = self.accent_color.as_deref().and_then(MethodColors::normalize_hex);
+        self.editor_line_height_pct = Self::clamp_line_height_pct(self.editor_line_height_pct);
         self
     }
 
     /// Inline CSS custom property declarations for HTTP method color overrides, or empty string.
     pub fn method_colors_inline_css(&self) -> String {
         self.method_colors.inline_style_css()
+    }
+
+    /// Inline CSS custom property declarations for accent color, font stacks, corner radius, and line height.
+    pub fn appearance_inline_css(&self) -> String {
+        let mut out = String::new();
+        if let Some(hex) = self.accent_color.as_deref().and_then(MethodColors::normalize_hex) {
+            out.push_str(&format!(
+                "--accent: {hex}; --primary: {hex}; --accent-bright: color-mix(in srgb, {hex} 85%, white); --accent-dim: color-mix(in srgb, {hex} 80%, black); --accent-soft: color-mix(in srgb, {hex} 16%, transparent); --accent-border: color-mix(in srgb, {hex} 35%, transparent); --focus-ring: color-mix(in srgb, {hex} 42%, transparent); "
+            ));
+        }
+        if let Some(font) = self.ui_font_family.css_value() {
+            out.push_str(&format!("--font: {font}; "));
+        }
+        if let Some(mono) = self.mono_font_family.css_value() {
+            out.push_str(&format!("--mono: {mono}; "));
+        }
+        out.push_str(self.corner_radius.css_vars());
+        if self.editor_line_height_pct != Self::DEFAULT_LINE_HEIGHT_PCT {
+            let lh = self.editor_line_height_pct as f32 / 100.0;
+            out.push_str(&format!("--lh-body: {lh:.2}; "));
+        }
+        out
     }
 
     /// Currently active imported VS Code theme, if selected and present.
@@ -1331,5 +1502,35 @@ mod tests {
         assert!(!empty_json.contains("method_colors"));
         let missing: UiSettings = serde_json::from_str(r#"{"ui_font_size_px":13}"#).unwrap();
         assert!(missing.method_colors.is_empty());
+    }
+
+    #[test]
+    fn appearance_overrides_css_and_clamping() {
+        let mut ui = UiSettings::default();
+        assert!(ui.appearance_inline_css().is_empty());
+
+        ui.accent_color = Some("#3B82F6".into());
+        ui.ui_font_family = UiFontFamily::Rounded;
+        ui.mono_font_family = MonoFontFamily::FiraCode;
+        ui.corner_radius = CornerRadius::Sharp;
+        ui.editor_line_height_pct = 999;
+
+        let ui = ui.clamped();
+        assert_eq!(ui.accent_color.as_deref(), Some("#3b82f6"));
+        assert_eq!(ui.editor_line_height_pct, UiSettings::LINE_HEIGHT_MAX_PCT);
+
+        let css = ui.appearance_inline_css();
+        assert!(css.contains("--accent: #3b82f6;"));
+        assert!(css.contains("--font: ui-rounded"));
+        assert!(css.contains("--mono: \"Fira Code\""));
+        assert!(css.contains("--radius-sm: 2px;"));
+        assert!(css.contains("--lh-body: 2.00;"));
+
+        let bad_accent = UiSettings {
+            accent_color: Some("not-a-color".into()),
+            ..Default::default()
+        }
+        .clamped();
+        assert_eq!(bad_accent.accent_color, None);
     }
 }

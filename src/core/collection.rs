@@ -1856,10 +1856,93 @@ fn rename_item_in_items(items: &mut [CollectionItem], id: Uuid, name: String) ->
     false
 }
 
+/// Build a folder containing standard REST CRUD requests for a resource pattern.
+/// Example: `("{{baseUrl}}", "v1/users", "id")` creates a `Users` folder with
+/// `GET`, `GET /:id`, `POST`, `PUT /:id`, `PATCH /:id`, and `DELETE /:id`.
+pub fn generate_crud_folder(base_url: &str, resource: &str, id_param: &str) -> Folder {
+    let base = base_url.trim().trim_end_matches('/');
+    let base = if base.is_empty() { "{{baseUrl}}" } else { base };
+    let res = resource.trim().trim_matches('/');
+    let res = if res.is_empty() { "items" } else { res };
+    let param = id_param
+        .trim()
+        .trim_matches(|c| matches!(c, ':' | '{' | '}' | '/'));
+    let param = if param.is_empty() { "id" } else { param };
+
+    let last_seg = res.rsplit('/').next().unwrap_or(res);
+    let label = last_seg
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c })
+        .collect::<String>();
+
+    let list_url = format!("{base}/{res}");
+    let item_url = format!("{base}/{res}/:{param}");
+
+    let json_req = |name: String, method: HttpMethod, url: String, with_body: bool| {
+        let mut r = RequestDraft {
+            name,
+            method,
+            url,
+            ..Default::default()
+        };
+        if with_body {
+            r.headers
+                .push(KeyValue::new("Content-Type", "application/json"));
+            r.body_mode = BodyMode::Raw;
+            r.body = "{\n  \n}".into();
+        }
+        r
+    };
+
+    let mut folder = Folder::new(label.clone());
+    folder.add_request(json_req(format!("List {label}"), HttpMethod::Get, list_url.clone(), false));
+    folder.add_request(json_req(format!("Get {label} by ID"), HttpMethod::Get, item_url.clone(), false));
+    folder.add_request(json_req(format!("Create {label}"), HttpMethod::Post, list_url, true));
+    folder.add_request(json_req(format!("Update {label}"), HttpMethod::Put, item_url.clone(), true));
+    folder.add_request(json_req(format!("Patch {label}"), HttpMethod::Patch, item_url.clone(), true));
+    folder.add_request(json_req(format!("Delete {label}"), HttpMethod::Delete, item_url, false));
+    folder
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn generate_crud_folder_builds_six_rest_requests() {
+        let f = generate_crud_folder("https://api.example.com/", "/v1/users/", ":userId");
+        assert_eq!(f.name, "Users");
+        assert_eq!(f.items.len(), 6);
+        let sigs: Vec<_> = f
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                CollectionItem::Request(r) => Some((r.method, r.url.as_str(), r.body_mode)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sigs,
+            vec![
+                (HttpMethod::Get, "https://api.example.com/v1/users", BodyMode::None),
+                (HttpMethod::Get, "https://api.example.com/v1/users/:userId", BodyMode::None),
+                (HttpMethod::Post, "https://api.example.com/v1/users", BodyMode::Raw),
+                (HttpMethod::Put, "https://api.example.com/v1/users/:userId", BodyMode::Raw),
+                (HttpMethod::Patch, "https://api.example.com/v1/users/:userId", BodyMode::Raw),
+                (HttpMethod::Delete, "https://api.example.com/v1/users/:userId", BodyMode::None),
+            ]
+        );
+        // Empty inputs fall back to sensible placeholders.
+        let d = generate_crud_folder("", "", "");
+        assert_eq!(d.name, "Items");
+        if let CollectionItem::Request(r) = &d.items[1] {
+            assert_eq!(r.url, "{{baseUrl}}/items/:id");
+        } else {
+            panic!("expected request");
+        }
+    }
 
     #[test]
     fn flatten_nested_tree() {

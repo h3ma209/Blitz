@@ -2076,8 +2076,8 @@ mod tests {
         assert!(classified.contains("user:***"));
 
         assert_eq!(
-            normalize_remote_for_compare("https://h3ma209:ghp_secret@github.com/h3ma209/blitz-cloud.git"),
-            normalize_remote_for_compare("https://github.com/h3ma209/blitz-cloud.git")
+            normalize_remote_for_compare("https://user:ghp_secret@github.com/example/team-cloud.git"),
+            normalize_remote_for_compare("https://github.com/example/team-cloud.git")
         );
         assert_eq!(
             normalize_remote_for_compare("https://token@github.com/org/repo/"),

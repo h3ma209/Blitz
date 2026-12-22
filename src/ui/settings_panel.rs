@@ -2,8 +2,9 @@ use dioxus::prelude::*;
 use super::{SelectMenu, SelectOption};
 
 use crate::core::{
-    AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings, DefaultResponseTab,
-    MethodColors, ProxyMode, ProxySettings, UiDensity, UiSettings, UiTheme,
+    AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings, CornerRadius,
+    DefaultResponseTab, MethodColors, MonoFontFamily, ProxyMode, ProxySettings, UiDensity,
+    UiFontFamily, UiSettings, UiTheme,
 };
 
 #[derive(Clone, PartialEq)]
@@ -58,6 +59,11 @@ pub fn SettingsPanel(
     let mut theme_import_note = use_signal(|| None::<String>);
     let mut accent = use_signal(|| s_now.ui.accent_intensity);
     let mut method_colors = use_signal(|| s_now.ui.method_colors.clone());
+    let mut accent_color = use_signal(|| s_now.ui.accent_color.clone());
+    let mut ui_font_family = use_signal(|| s_now.ui.ui_font_family);
+    let mut mono_font_family = use_signal(|| s_now.ui.mono_font_family);
+    let mut corner_radius = use_signal(|| s_now.ui.corner_radius);
+    let mut line_height_pct = use_signal(|| s_now.ui.editor_line_height_pct);
     let mut reduce_motion = use_signal(|| s_now.ui.reduce_motion);
     let mut storage_root = use_signal(|| s_now.storage_root.clone());
     let mut storage_roots = use_signal(|| s_now.storage_roots.clone());
@@ -148,6 +154,21 @@ pub fn SettingsPanel(
         }
         if s.ui.method_colors != prev.ui.method_colors {
             method_colors.set(s.ui.method_colors.clone());
+        }
+        if s.ui.accent_color != prev.ui.accent_color {
+            accent_color.set(s.ui.accent_color.clone());
+        }
+        if s.ui.ui_font_family != prev.ui.ui_font_family {
+            ui_font_family.set(s.ui.ui_font_family);
+        }
+        if s.ui.mono_font_family != prev.ui.mono_font_family {
+            mono_font_family.set(s.ui.mono_font_family);
+        }
+        if s.ui.corner_radius != prev.ui.corner_radius {
+            corner_radius.set(s.ui.corner_radius);
+        }
+        if s.ui.editor_line_height_pct != prev.ui.editor_line_height_pct {
+            line_height_pct.set(s.ui.editor_line_height_pct);
         }
         if s.ui.reduce_motion != prev.ui.reduce_motion {
             reduce_motion.set(s.ui.reduce_motion);
@@ -454,6 +475,39 @@ pub fn SettingsPanel(
                                             ],
                                         }
                                     }
+                                    div { class: "settings-field",
+                                        label { "Custom Accent Color" }
+                                        {
+                                            let custom_ac = accent_color();
+                                            let ac_picker = custom_ac.clone().unwrap_or_else(|| "#26c260".to_string());
+                                            let ac_is_custom = custom_ac.is_some();
+                                            rsx! {
+                                                div { class: "method-color-row",
+                                                    input {
+                                                        class: "method-color-picker",
+                                                        r#type: "color",
+                                                        aria_label: "Custom accent color",
+                                                        value: "{ac_picker}",
+                                                        oninput: move |evt| {
+                                                            accent_color.set(MethodColors::normalize_hex(&evt.value()));
+                                                        },
+                                                    }
+                                                    span { class: "method-color-hex",
+                                                        if ac_is_custom { "{ac_picker}" } else { "Theme default" }
+                                                    }
+                                                    if ac_is_custom {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "btn btn-ghost btn-xs method-color-reset",
+                                                            title: "Reset accent color to theme default",
+                                                            onclick: move |_| accent_color.set(None),
+                                                            "Reset"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -524,6 +578,53 @@ pub fn SettingsPanel(
 
                             div { class: "settings-card",
                                 div { class: "settings-card-head",
+                                    h4 { "Fonts & Corners" }
+                                    p { class: "hint", "Choose UI and code font families and adjust corner rounding." }
+                                }
+                                div { class: "settings-grid-2",
+                                    div { class: "settings-field",
+                                        label { "UI Font Family" }
+                                        select {
+                                            value: "{ui_font_family().serde_key()}",
+                                            onchange: move |evt: Event<FormData>| {
+                                                ui_font_family.set(UiFontFamily::from_key(&evt.value()));
+                                            },
+                                            option { value: "default", "Inter (Default)" }
+                                            option { value: "system", "System UI" }
+                                            option { value: "rounded", "Rounded Sans" }
+                                            option { value: "mono", "Monospace" }
+                                        }
+                                    }
+                                    div { class: "settings-field",
+                                        label { "Code / Editor Font" }
+                                        select {
+                                            value: "{mono_font_family().serde_key()}",
+                                            onchange: move |evt: Event<FormData>| {
+                                                mono_font_family.set(MonoFontFamily::from_key(&evt.value()));
+                                            },
+                                            option { value: "default", "JetBrains Mono (Default)" }
+                                            option { value: "sf_mono", "SF Mono / Menlo" }
+                                            option { value: "fira_code", "Fira Code / Cascadia" }
+                                            option { value: "system_mono", "System Monospace" }
+                                        }
+                                    }
+                                    div { class: "settings-field",
+                                        label { "Corner Radius" }
+                                        select {
+                                            value: "{corner_radius().serde_key()}",
+                                            onchange: move |evt: Event<FormData>| {
+                                                corner_radius.set(CornerRadius::from_key(&evt.value()));
+                                            },
+                                            option { value: "sharp", "Sharp" }
+                                            option { value: "rounded", "Rounded (Default)" }
+                                            option { value: "soft", "Soft" }
+                                        }
+                                    }
+                                }
+                            }
+
+                            div { class: "settings-card",
+                                div { class: "settings-card-head",
                                     h4 { "Typography & Zoom" }
                                     p { class: "hint", "Adjust zoom and font sizes. Tip: Use ⌘+ / ⌘- in workbench to zoom UI (⌘0 resets)." }
                                 }
@@ -550,6 +651,24 @@ pub fn SettingsPanel(
                                     {font_size_slider_row("Input Areas Font Size", input_font)}
                                     {font_size_slider_row("Request Body & Script Font Size", editor_font)}
                                     {font_size_slider_row("Response Body Font Size", response_font)}
+                                    div { class: "settings-slider-row",
+                                        div { class: "slider-label-wrap",
+                                            span { class: "slider-name", "Line Height" }
+                                            span { class: "slider-badge", "{line_height_pct() as f32 / 100.0:.2}" }
+                                        }
+                                        input {
+                                            r#type: "range",
+                                            min: "{UiSettings::LINE_HEIGHT_MIN_PCT}",
+                                            max: "{UiSettings::LINE_HEIGHT_MAX_PCT}",
+                                            step: "5",
+                                            value: "{line_height_pct()}",
+                                            oninput: move |evt| {
+                                                if let Ok(v) = evt.value().parse::<u32>() {
+                                                    line_height_pct.set(UiSettings::clamp_line_height_pct(v));
+                                                }
+                                            },
+                                        }
+                                    }
                                 }
                             }
 
@@ -802,6 +921,11 @@ pub fn SettingsPanel(
                                             tab_size.set(d.tab_size);
                                             theme.set(d.theme);
                                             accent.set(d.accent_intensity);
+                                            accent_color.set(d.accent_color);
+                                            ui_font_family.set(d.ui_font_family);
+                                            mono_font_family.set(d.mono_font_family);
+                                            corner_radius.set(d.corner_radius);
+                                            line_height_pct.set(d.editor_line_height_pct);
                                             reduce_motion.set(d.reduce_motion);
                                             show_status.set(d.show_status_bar);
                                             default_resp_tab.set(d.default_response_tab);
@@ -1165,6 +1289,11 @@ pub fn SettingsPanel(
                                                                                             toolbar_height_px: toolbar_h(),
                                                                                             console_log_error_payloads: cur.ui.console_log_error_payloads,
                                                                                             method_colors: method_colors(),
+                                                                                            accent_color: accent_color(),
+                                                                                            ui_font_family: ui_font_family(),
+                                                                                            mono_font_family: mono_font_family(),
+                                                                                            corner_radius: corner_radius(),
+                                                                                            editor_line_height_pct: line_height_pct(),
                                                                                         }
                                                                                         .clamped(),
                                                                                         cloud_sync: cs,
@@ -1367,6 +1496,11 @@ pub fn SettingsPanel(
                                 toolbar_height_px: toolbar_h(),
                                 console_log_error_payloads: cur.ui.console_log_error_payloads,
                                 method_colors: method_colors(),
+                                accent_color: accent_color(),
+                                ui_font_family: ui_font_family(),
+                                mono_font_family: mono_font_family(),
+                                corner_radius: corner_radius(),
+                                editor_line_height_pct: line_height_pct(),
                             }
                             .clamped(),
                             cloud_sync: {

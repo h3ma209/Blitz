@@ -63,6 +63,7 @@ pub use collection::{
     batch_duplicate_across,
     batch_move_items, collapsed_except_expanded, collapsible_tree_ids, collect_all_subtree_ids,
     delete_needs_confirmation, demo_collections, duplicate_across, filter_tree_rows,
+    generate_crud_folder,
     find_request_across, flatten_collections, flatten_collections_filtered,
     flatten_collections_searchable, folder_child_count, is_internal_mcp_test_collection,
     folder_path_to_request, insert_item_under, is_draft_dirty, item_contains_id, move_item_to, paste_target_parent_id,
@@ -141,8 +142,9 @@ pub use cloud_sync::{
 };
 pub use settings::{
     default_zoom_percent, AccentIntensity, AppSettings, ClientCertSettings, CloudSyncSettings,
-    DefaultResponseTab, MethodColors, ProxyMode, ProxySettings, RecentGitRepo, RequestSettings,
-    ThemeGroup, ThemeSelection, UiDensity, UiSettings, UiTheme, WorkbenchLayout,
+    CornerRadius, DefaultResponseTab, MethodColors, MonoFontFamily, ProxyMode, ProxySettings,
+    RecentGitRepo, RequestSettings, ThemeGroup, ThemeSelection, UiDensity, UiFontFamily,
+    UiSettings, UiTheme, WorkbenchLayout,
 };
 pub use vscode_theme::{parse_vscode_theme_file, parse_vscode_theme_str, CustomTheme};
 pub use variables::{

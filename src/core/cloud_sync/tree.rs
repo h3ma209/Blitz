@@ -63,7 +63,7 @@ vault.json
 
 pub const DEFAULT_README: &str = r#"# Blitz cloud workspace
 
-Collections and environments synced from [Blitz](https://github.com/h3ma209/blitz-cloud).
+Collections and environments synced with Blitz.
 
 - **Environments = git branches** named `env/<sanitized-env-name>`
 - Secret values are redacted in `environments/*.environment.json` (local vault / snapshot only)
@@ -1239,7 +1239,7 @@ mod tests {
         export_workspace_tree(
             &root,
             "Demo",
-            "https://github.com/h3ma209/blitz-cloud.git",
+            "https://github.com/example/team-cloud.git",
             "Development",
             &[col],
             &[env.clone()],
@@ -1331,7 +1331,7 @@ mod tests {
         export_workspace_tree(
             &root,
             "Demo",
-            "https://github.com/h3ma209/blitz-cloud.git",
+            "https://github.com/example/team-cloud.git",
             "Development",
             &[col],
             &[env],
