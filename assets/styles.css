@@ -6373,6 +6373,19 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
   background: var(--ok-soft);
 }
 
+/* Segmented pass/fail bar, counts written inside each segment. */
+.runner-rate-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.runner-kpi-val.is-ok { color: var(--ok); }
+.runner-kpi-val.is-err { color: var(--err); }
+.runner-rate-bar { display: flex; height: 20px; margin-top: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.runner-rate-seg {
+  flex-basis: 0; min-width: 64px; display: flex; align-items: center; padding: 0 8px;
+  font-size: 11px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden;
+}
+/* Toned down so the bar does not glare on dark themes. */
+.runner-rate-seg.is-pass { background: color-mix(in srgb, var(--ok) 72%, #000); }
+.runner-rate-seg.is-fail { background: color-mix(in srgb, var(--err) 80%, #000); justify-content: flex-end; }
+
 .runner-kpi-card.is-warn {
   border-color: var(--err-border);
   background: var(--err-soft);
