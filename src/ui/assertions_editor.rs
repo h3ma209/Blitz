@@ -272,6 +272,20 @@ fn AssertionRow(
                         }
                         span { class: "assert-sep", "ms" }
                     },
+                    AssertionKind::JsonSchema { schema } => rsx! {
+                        textarea {
+                            class: "assert-input assert-input-mono",
+                            rows: "3",
+                            style: "width: 100%; min-width: 220px; resize: vertical; font-size: 11px;",
+                            placeholder: "{{\"type\": \"object\", \"required\": [\"id\"]}}",
+                            value: "{schema}",
+                            oninput: move |evt: Event<FormData>| {
+                                set_kind(AssertionKind::JsonSchema {
+                                    schema: evt.value(),
+                                });
+                            },
+                        }
+                    },
                 }
             }
             button {

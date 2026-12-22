@@ -6,7 +6,7 @@ use crate::core::{
     import_auto_bundle, import_bruno_dir, import_environment_texts,
     interceptor_limits_blurb, open_browser_url, push_history, routes_from_collections,
     start_capture_proxy, start_mock, upsert_environments, HistoryEntry,
-    HttpMethod, ImportBundle, RequestDraft, UiSettings, default_zoom_percent,
+    HttpMethod, ImportBundle, RequestDraft, UiSettings, WorkbenchLayout, default_zoom_percent,
     HISTORY_MAX,
 };
 use crate::ui::env_selector::EnvSelector;
@@ -462,7 +462,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     st.runner_tab_open.set(true);
                                     show_runner.set(true);
                                 },
-                                "Collection Runner…"
+                                "Collection Runner"
                             }
                             button {
                                 class: "menu-item",
@@ -473,7 +473,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     st.lint_tab_open.set(true);
                                     show_lint.set(true);
                                 },
-                                "Collection lint…"
+                                "Collection Lint"
                             }
                             button {
                                 class: "menu-item",
@@ -484,7 +484,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     st.whats_new_tab_open.set(true);
                                     st.show_whats_new.set(true);
                                 },
-                                "What's New…"
+                                "What's New"
                             }
                             button {
                                 class: "menu-item",
@@ -495,7 +495,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     st.perf_tab_open.set(true);
                                     show_perf.set(true);
                                 },
-                                "Performance…"
+                                "Performance"
                             }
                             div { class: "menu-category-header", "Local Servers" }
                             button {
@@ -602,7 +602,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     tools_menu_open.set(false);
                                     show_cookies.set(true);
                                 },
-                                "Cookies…"
+                                "Cookies"
                             }
                             button {
                                 class: "menu-item",
@@ -612,7 +612,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     col_vars_open_id.set(active_collection_id());
                                     show_col_vars.set(true);
                                 },
-                                "Collection variables…"
+                                "Collection Variables"
                             }
                             button {
                                 class: "menu-item",
@@ -620,7 +620,7 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     tools_menu_open.set(false);
                                     show_trash.set(true);
                                 },
-                                "Trash…"
+                                "Trash"
                             }
                         }
                     }
@@ -714,6 +714,26 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                     "Exit Zen Mode (⌘⇧\\)"
                                 } else {
                                     "Enter Zen Mode (⌘⇧\\)"
+                                }
+                            }
+                            button {
+                                class: "menu-item",
+                                onclick: move |_| {
+                                    view_menu_open.set(false);
+                                    let mut s = app_settings();
+                                    s.ui.layout = s.ui.layout.toggle();
+                                    let msg = match s.ui.layout {
+                                        WorkbenchLayout::Row => "Layout: Side-by-Side",
+                                        WorkbenchLayout::Column => "Layout: Top / Bottom",
+                                    };
+                                    app_settings.set(s);
+                                    st.persist_local();
+                                    status_msg.set(msg.into());
+                                },
+                                if app_settings().ui.layout == WorkbenchLayout::Row {
+                                    "Layout: Switch to Top / Bottom (⌘⇧L)"
+                                } else {
+                                    "Layout: Switch to Side-by-Side (⌘⇧L)"
                                 }
                             }
                             div { class: "menu-category-header", "Windows" }
@@ -1069,6 +1089,40 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                 } else {
                                     "Update to v{upd.latest_version}"
                                 }
+                            }
+                        }
+                    }
+                }
+                {
+                    let is_row = app_settings().ui.layout == WorkbenchLayout::Row;
+                    let layout_icon: &'static str = if is_row { "split-col" } else { "split-row" };
+                    rsx! {
+                        button {
+                            class: if is_row {
+                                "top-icon top-icon-only top-icon-on"
+                            } else {
+                                "top-icon top-icon-only"
+                            },
+                            title: if is_row {
+                                "Layout: Side-by-Side · Click to switch to Top / Bottom (⌘⇧L)"
+                            } else {
+                                "Layout: Top / Bottom · Click to switch to Side-by-Side (⌘⇧L)"
+                            },
+                            aria_label: "Toggle request/response layout",
+                            onclick: move |_| {
+                                let mut s = app_settings();
+                                s.ui.layout = s.ui.layout.toggle();
+                                let msg = match s.ui.layout {
+                                    WorkbenchLayout::Row => "Layout: Side-by-Side",
+                                    WorkbenchLayout::Column => "Layout: Top / Bottom",
+                                };
+                                app_settings.set(s);
+                                st.persist_local();
+                                status_msg.set(msg.into());
+                            },
+                            crate::ui::icons::ActionIcon {
+                                name: layout_icon,
+                                size: 16,
                             }
                         }
                     }

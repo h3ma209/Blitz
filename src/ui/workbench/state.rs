@@ -65,7 +65,17 @@ pub(crate) fn external_collections_mtime_changed(root: &Path) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 pub enum PaneDrag {
     Request { start_y: f64, start_h: u32 },
+    RequestSplitX { start_x: f64, start_pct: f64, container_w: f64 },
     Console { start_y: f64, start_h: u32 },
+}
+
+/// Compute the clamped horizontal split percentage (15..=85) while dragging a side-by-side divider.
+pub fn compute_split_pct(start_pct: f64, start_x: f64, current_x: f64, container_w: f64) -> u32 {
+    if !container_w.is_finite() || container_w <= 1.0 {
+        return crate::core::UiSettings::clamp_split_pct(start_pct.round().max(0.0) as u32);
+    }
+    let next = start_pct + ((current_x - start_x) / container_w) * 100.0;
+    crate::core::UiSettings::clamp_split_pct(next.round().max(0.0) as u32)
 }
 
 /// Delete confirmation dialog payload for sidebar tree items.
@@ -1713,5 +1723,16 @@ mod tests {
 
         assert!(responses.len() <= 32);
         assert!(responses.contains_key(&active_id));
+    }
+
+    #[test]
+    fn compute_split_pct_drags_and_clamps() {
+        use super::compute_split_pct;
+        assert_eq!(compute_split_pct(55.0, 500.0, 600.0, 1000.0), 65);
+        assert_eq!(compute_split_pct(55.0, 500.0, 400.0, 1000.0), 45);
+        assert_eq!(compute_split_pct(55.0, 500.0, 1500.0, 1000.0), 85);
+        assert_eq!(compute_split_pct(55.0, 500.0, -500.0, 1000.0), 15);
+        assert_eq!(compute_split_pct(55.0, 500.0, 900.0, 0.0), 55);
+        assert_eq!(compute_split_pct(55.0, 500.0, 900.0, 0.5), 55);
     }
 }

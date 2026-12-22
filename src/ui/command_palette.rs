@@ -20,6 +20,7 @@ pub enum PaletteAction {
     OpenRunner,
     ToggleConsole,
     ToggleZenMode,
+    ToggleLayout,
     OpenVariables,
     OpenVariablesDiff,
     OpenSettings,
@@ -661,6 +662,14 @@ fn build_entries(st: &WorkbenchState) -> (Vec<PaletteEntry>, HashMap<Uuid, Reque
         },
         PaletteEntry {
             category: "Action",
+            title: "Toggle Request/Response Layout (Top/Bottom ↔ Side-by-Side)".into(),
+            subtitle: "Switch split orientation between stacked and side-by-side".into(),
+            shortcut: Some("⌘⇧L"),
+            badge: None,
+            action: PaletteAction::ToggleLayout,
+        },
+        PaletteEntry {
+            category: "Action",
             title: "Manage Environments & Variables".into(),
             subtitle: "Edit environment, collection, global, and vault variables".into(),
             shortcut: None,
@@ -781,6 +790,37 @@ fn build_entries(st: &WorkbenchState) -> (Vec<PaletteEntry>, HashMap<Uuid, Reque
             action: PaletteAction::SelectEnvironment(None),
         });
     }
+
+    // 3b. Variables across active scopes (global / environment / collection)
+    let vars_snap = (st.vars)();
+    let push_vars = |entries: &mut Vec<PaletteEntry>, scope_label: &'static str, map: &std::collections::HashMap<String, String>| {
+        let mut keys: Vec<&String> = map.keys().filter(|k| !k.trim().is_empty()).collect();
+        keys.sort();
+        for key in keys.into_iter().take(120) {
+            let val = map.get(key).map(|s| s.as_str()).unwrap_or("");
+            let preview: String = if val.len() > 48 {
+                let head: String = val.chars().take(48).collect();
+                format!("{head}…")
+            } else {
+                val.to_string()
+            };
+            entries.push(PaletteEntry {
+                category: "Variable",
+                title: format!("{{{{{key}}}}}"),
+                subtitle: if preview.is_empty() {
+                    format!("{scope_label} · (empty)")
+                } else {
+                    format!("{scope_label} · {preview}")
+                },
+                shortcut: None,
+                badge: Some((scope_label, "var")),
+                action: PaletteAction::OpenVariables,
+            });
+        }
+    };
+    push_vars(&mut entries, "env", &vars_snap.environment);
+    push_vars(&mut entries, "col", &vars_snap.collection);
+    push_vars(&mut entries, "global", &vars_snap.global);
 
     // 4. Themes
     entries.push(PaletteEntry {
@@ -970,6 +1010,17 @@ pub fn CommandPalette(
             }
             PaletteAction::ToggleConsole => st.console_open.set(!(st.console_open)()),
             PaletteAction::ToggleZenMode => st.zen_mode.set(!(st.zen_mode)()),
+            PaletteAction::ToggleLayout => {
+                let mut s = (st.app_settings)();
+                s.ui.layout = s.ui.layout.toggle();
+                let next_label = match s.ui.layout {
+                    crate::core::WorkbenchLayout::Row => "Layout: Side-by-Side",
+                    crate::core::WorkbenchLayout::Column => "Layout: Top / Bottom",
+                };
+                st.app_settings.set(s);
+                st.persist_local();
+                st.status_msg.set(next_label.into());
+            }
             PaletteAction::OpenVariables => {
                 st.hide_stage_pages();
                 st.vars_active_tab.set(0);

@@ -546,50 +546,75 @@ pub fn RequestBuilder(
                             }
                         }
                         if !path_vars.is_empty() {
-                            div { class: "params-section", style: "margin-top: 18px;",
-                                div {
-                                    style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;",
-                                    div { class: "section-subtitle", style: "margin: 0;", "Path Variables" }
-                                    span { class: "hint", style: "font-size: 11px;", "From :param segments in URL" }
-                                }
-                                table { class: "kv-table",
-                                    thead {
-                                        tr {
-                                            th { "Key" }
-                                            th { "Value" }
-                                        }
-                                    }
-                                    tbody {
-                                        for (i, row) in path_vars.iter().enumerate() {
-                                            tr { key: "pv-{row.key}-{i}",
-                                                td {
-                                                    div {
-                                                        class: "path-var-key-cell",
-                                                        style: "display: flex; align-items: center; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-body); font-weight: 600; color: var(--var-path-fg);",
-                                                        span { style: "opacity: 0.65;", ":" }
-                                                        span { "{row.key}" }
+                            {
+                                let unset_count = path_vars
+                                    .iter()
+                                    .filter(|r| r.enabled && r.value.trim().is_empty())
+                                    .count();
+                                rsx! {
+                                    div { class: "params-section", style: "margin-top: 18px;",
+                                        div {
+                                            style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;",
+                                            div {
+                                                style: "display: flex; align-items: center; gap: 8px;",
+                                                div { class: "section-subtitle", style: "margin: 0;", "Path Variables" }
+                                                if unset_count > 0 {
+                                                    span {
+                                                        class: "status-chip status-4xx",
+                                                        style: "font-size: 10px; padding: 1px 6px;",
+                                                        title: "One or more :param segments in the URL have no value yet",
+                                                        "{unset_count} unset"
                                                     }
                                                 }
-                                                td {
-                                                    VarHoverInput {
-                                                        class: "kv-var-input".to_string(),
-                                                        value: row.value.clone(),
-                                                        placeholder: format!("Value for :{}", row.key),
-                                                        input_id: format!("np-path-val-{i}"),
-                                                        vars: vars.clone(),
-                                                        on_input: {
-                                                            let row_key = row.key.clone();
-                                                            move |val: String| {
-                                                                let mut d = live_draft.peek().clone();
-                                                                d.path_params = crate::core::sync_path_params(&d.url, &d.path_params);
-                                                                if let Some(r) = d.path_params.iter_mut().find(|r| r.key == row_key) {
-                                                                    r.value = val;
+                                            }
+                                            span { class: "hint", style: "font-size: 11px;", "From :param segments in URL" }
+                                        }
+                                        table { class: "kv-table",
+                                            thead {
+                                                tr {
+                                                    th { "Key" }
+                                                    th { "Value" }
+                                                }
+                                            }
+                                            tbody {
+                                                for (i, row) in path_vars.iter().enumerate() {
+                                                    tr { key: "pv-{row.key}-{i}",
+                                                        td {
+                                                            div {
+                                                                class: "path-var-key-cell",
+                                                                style: "display: flex; align-items: center; gap: 4px; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-body); font-weight: 600; color: var(--var-path-fg);",
+                                                                span { style: "opacity: 0.65;", ":" }
+                                                                span { "{row.key}" }
+                                                                if row.enabled && row.value.trim().is_empty() {
+                                                                    span {
+                                                                        style: "width: 6px; height: 6px; border-radius: 50%; background: var(--warn, #f59e0b); margin-left: 4px; flex-shrink: 0;",
+                                                                        title: "Unset path variable",
+                                                                    }
                                                                 }
-                                                                live_draft.set(d.clone());
-                                                                on_change.call(d);
                                                             }
-                                                        },
-                                                        on_var_edit,
+                                                        }
+                                                        td {
+                                                            VarHoverInput {
+                                                                class: "kv-var-input".to_string(),
+                                                                value: row.value.clone(),
+                                                                placeholder: format!("Value for :{}", row.key),
+                                                                input_id: format!("np-path-val-{i}"),
+                                                                vars: vars.clone(),
+                                                                on_input: {
+                                                                    let row_key = row.key.clone();
+                                                                    move |val: String| {
+                                                                        let mut d = live_draft.peek().clone();
+                                                                        d.path_params = crate::core::sync_path_params(&d.url, &d.path_params);
+                                                                        if let Some(r) = d.path_params.iter_mut().find(|r| r.key == row_key) {
+                                                                            r.value = val;
+                                                                        }
+                                                                        live_draft.set(d.clone());
+                                                                        on_change.call(d);
+                                                                    }
+                                                                },
+                                                                on_var_edit,
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

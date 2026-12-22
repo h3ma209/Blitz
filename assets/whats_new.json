@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.2.47",
+    "date": "2026-12-22",
+    "headline": "Side-by-Side Split Layout, JSON Schema Assertions & History Replay",
+    "summary": "Added a working Top/Bottom ↔ Side-by-Side request/response layout switcher with drag resizing and ⌘⇧L shortcut, JSON Schema contract assertions with auto-inference, history replay & diff actions, ⌘K variable key search, navbar/tab overflow fixes, and cached Docker Linux release builds.",
+    "sections": [
+      {
+        "title": "Layout Switcher",
+        "items": [
+          "Top bar toggle button, View menu item, command palette action, and ⌘⇧L shortcut to switch between Top/Bottom and Side-by-Side layouts",
+          "Fixed split-pane DOM nesting so Request and Response render cleanly in separate grid columns with zoom-safe horizontal drag resizing and double-click reset"
+        ]
+      },
+      {
+        "title": "Testing & History",
+        "items": [
+          "Added JSON Schema contract assertion type (type, required, properties, items, enum, minLength/maxLength, minimum/maximum, pattern) with auto-inference from JSON responses",
+          "Extracted sidebar history into its own module and added one-click Replay and Diff against active response actions"
+        ]
+      },
+      {
+        "title": "UI & Tooling",
+        "items": [
+          "Added unset path variable count badge & amber dot indicators in the Params tab",
+          "Indexed env, collection, and global variable keys in ⌘K command palette",
+          "Fixed navbar/tab truncation (flex-shrink: 0 / white-space: nowrap) and cleaned trailing ellipsis from Tools menu items",
+          "Extracted shared zoom-aware floating menu positioning helper for sidebar and tab context menus",
+          "Added cached Docker Linux builder image (scripts/Dockerfile.linux-builder) for faster 3-OS release builds"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.46",
     "date": "2026-12-22",
     "headline": "Path Variables, Exact Variable Hover & Context Menu Positioning",

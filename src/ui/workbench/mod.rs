@@ -39,7 +39,7 @@ use crate::ui::sidebar::{Sidebar, SidebarAction, SidebarEvent};
 use crate::ui::workbench::modals::{StageToolPages, VarsPage, WorkbenchModals};
 use crate::ui::workbench::protocol_actions::run_protocol_action;
 use crate::ui::workbench::state::{
-    apply_collection_env_pin, execute_tree_delete, sync_env_vars, ImpexModal,
+    apply_collection_env_pin, compute_split_pct, execute_tree_delete, sync_env_vars, ImpexModal,
     PaneDrag, PendingCloseTab, PendingDelete, PendingWorkspaceSwitch, TreeClipboard, WorkbenchState,
 };
 use crate::ui::workbench::top_bar::TopBar;
@@ -135,7 +135,10 @@ pub fn Workbench() -> Element {
     let mut sidebar_w = st.sidebar_w;
     let mut pane_drag = st.pane_drag;
     let mut pane_h = st.pane_h;
+    let mut split_pct = st.split_pct;
     let mut console_h = st.console_h;
+    let split_drag_pending =
+        use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let mut pending_delete = st.pending_delete;
     let mut pending_batch_move = st.pending_batch_move;
     let mut pending_close_tab = st.pending_close_tab;
@@ -155,6 +158,15 @@ pub fn Workbench() -> Element {
     let mut renaming_tab_id = use_signal(|| None::<Uuid>);
     let mut rename_tab_draft = use_signal(String::new);
     let mut tab_ctx_menu = use_signal(|| None::<(Uuid, f64, f64)>);
+
+    use_effect(move || {
+        if let Some((_tid, x, y)) = tab_ctx_menu() {
+            let script = crate::ui::floating_menu_place_script("tab-ctx-menu", x, y);
+            spawn(async move {
+                let _ = document::eval(&script).await;
+            });
+        }
+    });
     let mut zoom_overlay = use_signal(|| None::<(u32, u64)>);
 
     // Randomized background + wake-from-sleep update check state (wall-clock aware).
@@ -389,6 +401,7 @@ pub fn Workbench() -> Element {
         }
         if pane_drag().is_none() {
             pane_h.set(app_settings().ui.request_pane_height_px as f64);
+            split_pct.set(app_settings().ui.request_split_pct as f64);
             console_h.set(app_settings().ui.console_height_px as f64);
         }
             let splash_hold = app_settings().ui.clamped().splash_min_ms as u64;
@@ -542,6 +555,7 @@ pub fn Workbench() -> Element {
         }
         if pane_drag().is_none() {
             pane_h.set(app_settings().ui.request_pane_height_px as f64);
+            split_pct.set(app_settings().ui.request_split_pct as f64);
             console_h.set(app_settings().ui.console_height_px as f64);
         }
     });
@@ -2099,6 +2113,42 @@ pub fn Workbench() -> Element {
                     }
                 }
             }
+            SidebarAction::ReplayHistory => {
+                if let Some(id) = evt.id {
+                    if let Some(entry) = history().into_iter().find(|h| h.id == id) {
+                        draft.set(entry.draft);
+                        active_request_id.set(None);
+                        response.set(None);
+                        status_msg.set("replaying from history…".into());
+                        do_send.call(());
+                    }
+                }
+            }
+            SidebarAction::DiffHistory => {
+                if let Some(id) = evt.id {
+                    let Some(entry) = history().into_iter().find(|h| h.id == id) else {
+                        return;
+                    };
+                    let Some(ex) = entry.response_example else {
+                        status_msg.set("no response body in history entry".into());
+                        return;
+                    };
+                    let Some(cur) = response() else {
+                        status_msg.set("send a request first to diff against history".into());
+                        return;
+                    };
+                    let (_lines, stats) = crate::core::diff_bodies(&ex.body, &cur.body);
+                    let msg = format!(
+                        "diff vs history ({}): +{} added, -{} removed, {} unchanged",
+                        entry.status.map(|s| s.to_string()).unwrap_or_else(|| "—".into()),
+                        stats.added,
+                        stats.removed,
+                        stats.unchanged,
+                    );
+                    st.notify(msg.clone(), ToastLevel::Info);
+                    status_msg.set(msg);
+                }
+            }
             SidebarAction::SaveHistoryAsExample => {
                 if let Some(id) = evt.id {
                     if let Some(entry) = history().into_iter().find(|h| h.id == id) {
@@ -2283,6 +2333,7 @@ pub fn Workbench() -> Element {
         ui.toolbar_height_px
     );
     let live_request_h = pane_h();
+    let live_split_pct = split_pct();
     let live_console_h = console_h();
     let request_h_css = if live_request_h > 0.0 {
         format!("{live_request_h}px")
@@ -2290,13 +2341,17 @@ pub fn Workbench() -> Element {
         "60%".to_string()
     };
     let workbench_style = format!(
-        "--request-h: {request_h_css}; --console-h: {}px;",
+        "--request-h: {request_h_css}; --split-pct: {live_split_pct:.2}%; --console-h: {}px;",
         live_console_h
     );
     let appearance_tokens = ui.shell_class_tokens();
     let has_modal = st.has_active_modal();
     let is_resizing_sidebar = sidebar_drag().is_some();
-    let is_resizing_pane = pane_drag().is_some();
+    let is_resizing_pane_h = matches!(pane_drag(), Some(PaneDrag::RequestSplitX { .. }));
+    let is_resizing_pane_v = matches!(
+        pane_drag(),
+        Some(PaneDrag::Request { .. } | PaneDrag::Console { .. })
+    );
     let shell_class = {
         let mut classes = vec!["app-shell", &appearance_tokens];
         if has_modal {
@@ -2305,7 +2360,9 @@ pub fn Workbench() -> Element {
         if is_resizing_sidebar {
             classes.push("sidebar-resizing");
         }
-        if is_resizing_pane {
+        if is_resizing_pane_h {
+            classes.push("pane-resizing-h");
+        } else if is_resizing_pane_v {
             classes.push("pane-resizing-v");
         }
         if (st.zen_mode)() {
@@ -2318,7 +2375,9 @@ pub fn Workbench() -> Element {
         if show_settings() {
             classes.push("workbench-settings");
         }
-        if is_resizing_pane {
+        if is_resizing_pane_h {
+            classes.push("pane-resizing-h");
+        } else if is_resizing_pane_v {
             classes.push("pane-resizing-v");
         }
         if (st.zen_mode)() {
@@ -2354,12 +2413,15 @@ pub fn Workbench() -> Element {
             status_msg.set("auto-assert: no successful response to learn from".into());
             return;
         }
-        let suggested = crate::core::suggest_from_response(
+        let mut suggested = crate::core::suggest_from_response(
             view.status,
             &view.headers,
             &view.body,
             view.elapsed_ms,
         );
+        if let Some(schema_assertion) = crate::core::suggest_schema_from_body(&view.body) {
+            suggested.push(schema_assertion);
+        }
         let mut d = draft();
         let added = crate::core::merge_assertions(&mut d.assertions, suggested);
         draft.set(d);
@@ -2470,6 +2532,19 @@ pub fn Workbench() -> Element {
                             );
                             pane_h.set(new_h as f64);
                         }
+                        PaneDrag::RequestSplitX {
+                            start_x,
+                            start_pct,
+                            container_w,
+                        } => {
+                            let new_pct = compute_split_pct(
+                                start_pct,
+                                start_x,
+                                evt.client_coordinates().x,
+                                container_w,
+                            );
+                            split_pct.set(new_pct as f64);
+                        }
                         PaneDrag::Console { start_y, start_h } => {
                             let delta = (start_y - y).round() as i32;
                             let new_h = UiSettings::clamp_console_height(
@@ -2480,44 +2555,56 @@ pub fn Workbench() -> Element {
                     }
                 }
             },
-            onmouseup: move |_| {
-                let mut changed = false;
-                if sidebar_drag().is_some() {
-                    sidebar_drag.set(None);
-                    changed = true;
-                }
-                if pane_drag().is_some() {
-                    pane_drag.set(None);
-                    changed = true;
-                }
-                if changed {
-                    let mut st = st;
-                    let mut s = app_settings();
-                    s.ui.sidebar_width_px = sidebar_w() as u32;
-                    s.ui.request_pane_height_px = pane_h() as u32;
-                    s.ui.console_height_px = console_h() as u32;
-                    app_settings.set(s);
-                    st.persist_view_now();
+            onmouseup: {
+                let split_drag_pending = split_drag_pending.clone();
+                move |_| {
+                    split_drag_pending.store(false, std::sync::atomic::Ordering::Relaxed);
+                    let mut changed = false;
+                    if sidebar_drag().is_some() {
+                        sidebar_drag.set(None);
+                        changed = true;
+                    }
+                    if pane_drag().is_some() {
+                        pane_drag.set(None);
+                        changed = true;
+                    }
+                    if changed {
+                        let mut st = st;
+                        let mut s = app_settings();
+                        s.ui.sidebar_width_px = sidebar_w() as u32;
+                        s.ui.request_pane_height_px = pane_h() as u32;
+                        s.ui.request_split_pct =
+                            UiSettings::clamp_split_pct(split_pct().round().max(0.0) as u32);
+                        s.ui.console_height_px = console_h() as u32;
+                        app_settings.set(s);
+                        st.persist_view_now();
+                    }
                 }
             },
-            onmouseleave: move |_| {
-                let mut changed = false;
-                if sidebar_drag().is_some() {
-                    sidebar_drag.set(None);
-                    changed = true;
-                }
-                if pane_drag().is_some() {
-                    pane_drag.set(None);
-                    changed = true;
-                }
-                if changed {
-                    let mut st = st;
-                    let mut s = app_settings();
-                    s.ui.sidebar_width_px = sidebar_w() as u32;
-                    s.ui.request_pane_height_px = pane_h() as u32;
-                    s.ui.console_height_px = console_h() as u32;
-                    app_settings.set(s);
-                    st.persist_view_now();
+            onmouseleave: {
+                let split_drag_pending = split_drag_pending.clone();
+                move |_| {
+                    split_drag_pending.store(false, std::sync::atomic::Ordering::Relaxed);
+                    let mut changed = false;
+                    if sidebar_drag().is_some() {
+                        sidebar_drag.set(None);
+                        changed = true;
+                    }
+                    if pane_drag().is_some() {
+                        pane_drag.set(None);
+                        changed = true;
+                    }
+                    if changed {
+                        let mut st = st;
+                        let mut s = app_settings();
+                        s.ui.sidebar_width_px = sidebar_w() as u32;
+                        s.ui.request_pane_height_px = pane_h() as u32;
+                        s.ui.request_split_pct =
+                            UiSettings::clamp_split_pct(split_pct().round().max(0.0) as u32);
+                        s.ui.console_height_px = console_h() as u32;
+                        app_settings.set(s);
+                        st.persist_view_now();
+                    }
                 }
             },
             onkeydown: move |evt| {
@@ -2626,6 +2713,20 @@ pub fn Workbench() -> Element {
                     {
                         evt.prevent_default();
                         st.zen_mode.set(!(st.zen_mode)());
+                    }
+                    Key::Character(c)
+                        if meta && shift && !alt && c.eq_ignore_ascii_case("l") =>
+                    {
+                        evt.prevent_default();
+                        let mut s = app_settings();
+                        s.ui.layout = s.ui.layout.toggle();
+                        let msg = match s.ui.layout {
+                            crate::core::WorkbenchLayout::Row => "Layout: Side-by-Side",
+                            crate::core::WorkbenchLayout::Column => "Layout: Top / Bottom",
+                        };
+                        app_settings.set(s);
+                        st.persist_local();
+                        status_msg.set(msg.into());
                     }
                     Key::Character(c) if meta && shift && c.eq_ignore_ascii_case("v") => {
                         evt.prevent_default();
@@ -3625,8 +3726,9 @@ pub fn Workbench() -> Element {
                                 );
                                 rsx! {
                                     div {
+                                        id: "tab-ctx-menu",
                                         class: "tab-context-menu",
-                                        style: "top: {ctx_y}px; left: {ctx_x}px;",
+                                        style: "top: {ctx_y}px; left: {ctx_x}px; visibility: hidden;",
                                         button {
                                             class: "tab-context-item",
                                             onclick: move |_| {
@@ -4001,13 +4103,15 @@ pub fn Workbench() -> Element {
                                 RequestProtocol::Http | RequestProtocol::Grpc
                             );
                             let cur_sending = st.is_request_sending(cur_draft_top.id);
+                            let cur_layout = app_settings().ui.layout;
                             let split_class = if is_non_http {
-                                "workbench-split protocol-full layout-column"
+                                "workbench-split protocol-full layout-column".to_string()
                             } else {
-                                "workbench-split layout-column"
+                                format!("workbench-split {}", cur_layout.class_token())
                             };
                             rsx! {
                                 div {
+                                    id: "workbench-split-pane",
                                     class: "{split_class}",
                                     div {
                                         class: "workbench-request-side",
@@ -4205,26 +4309,73 @@ pub fn Workbench() -> Element {
                                         }
                                     }
                                 }
+                                }
 
                                 if !is_non_http {
                                     div {
-                                        class: if matches!(pane_drag(), Some(PaneDrag::Request { .. })) {
+                                        class: if matches!(
+                                            pane_drag(),
+                                            Some(PaneDrag::Request { .. } | PaneDrag::RequestSplitX { .. })
+                                        ) {
                                             "pane-resize-h active"
                                         } else {
                                             "pane-resize-h"
                                         },
-                                        title: "Drag to resize request / response",
-                                        onmousedown: move |evt| {
+                                        title: "Drag to resize · Double-click to reset",
+                                        onmousedown: {
+                                            let split_drag_pending = split_drag_pending.clone();
+                                            move |evt| {
+                                                evt.prevent_default();
+                                                evt.stop_propagation();
+                                                if app_settings().ui.layout == crate::core::WorkbenchLayout::Row {
+                                                    let start_x = evt.client_coordinates().x;
+                                                    let start_pct = split_pct();
+                                                    let pending = split_drag_pending.clone();
+                                                    pending.store(true, std::sync::atomic::Ordering::Relaxed);
+                                                    spawn(async move {
+                                                        let val = document::eval(
+                                                            "const el = document.getElementById('workbench-split-pane'); return el ? el.getBoundingClientRect().width : window.innerWidth;"
+                                                        ).await;
+                                                        let container_w = val
+                                                            .ok()
+                                                            .and_then(|v| v.as_f64())
+                                                            .unwrap_or(1000.0);
+                                                        if pending.load(std::sync::atomic::Ordering::Relaxed) {
+                                                            pane_drag.set(Some(PaneDrag::RequestSplitX {
+                                                                start_x,
+                                                                start_pct,
+                                                                container_w,
+                                                            }));
+                                                        }
+                                                    });
+                                                } else {
+                                                    pane_drag.set(Some(PaneDrag::Request {
+                                                        start_y: evt.client_coordinates().y,
+                                                        start_h: if pane_h() > 0.0 {
+                                                            pane_h() as u32
+                                                        } else {
+                                                            420
+                                                        },
+                                                    }));
+                                                }
+                                            }
+                                        },
+                                        ondoubleclick: move |evt| {
                                             evt.prevent_default();
                                             evt.stop_propagation();
-                                            pane_drag.set(Some(PaneDrag::Request {
-                                                start_y: evt.client_coordinates().y,
-                                                start_h: if pane_h() > 0.0 {
-                                                    pane_h() as u32
-                                                } else {
-                                                    420
-                                                },
-                                            }));
+                                            let mut st = st;
+                                            let mut s = app_settings();
+                                            if s.ui.layout == crate::core::WorkbenchLayout::Row {
+                                                split_pct.set(55.0);
+                                                s.ui.request_split_pct = 55;
+                                                status_msg.set("Split reset: 55% / 45%".into());
+                                            } else {
+                                                pane_h.set(0.0);
+                                                s.ui.request_pane_height_px = 0;
+                                                status_msg.set("Split reset: default height".into());
+                                            }
+                                            app_settings.set(s);
+                                            st.persist_view_now();
                                         },
                                     }
 
@@ -4287,7 +4438,6 @@ pub fn Workbench() -> Element {
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                     }

@@ -49,7 +49,8 @@ pub mod updater;
 
 pub use auth_extra::base64_encode;
 pub use assertions::{
-    assertions_to_script, merge_assertions, suggest_from_response, Assertion, AssertionKind,
+    assertions_to_script, infer_json_schema, merge_assertions, suggest_from_response,
+    suggest_schema_from_body, Assertion, AssertionKind,
 };
 pub use assets::{
     copy_file_to_assets, ensure_assets_dir, resolve_asset_path, DEFAULT_ASSETS_DIR,

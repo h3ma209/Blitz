@@ -58,26 +58,21 @@ cp target/x86_64-pc-windows-msvc/release/blitz.exe "${DIST_DIR}/blitz.exe"
 (cd "$DIST_DIR" && zip -q -9 blitz-windows-x86_64.zip blitz.exe)
 rm -f "${DIST_DIR}/blitz.exe"
 
-# 3. Linux (x86_64 via Ubuntu 24.04 Docker container)
+# 3. Linux (x86_64 via cached Ubuntu 24.04 Docker builder image)
 echo ""
 echo "=== [4/4] Building Linux (x86_64-unknown-linux-gnu via Docker) ==="
+LINUX_BUILDER_IMAGE="blitz-linux-builder:24.04"
+if ! docker image inspect "$LINUX_BUILDER_IMAGE" >/dev/null 2>&1; then
+  echo "Building cached Docker image ${LINUX_BUILDER_IMAGE} (one-time setup)..."
+  docker build --platform linux/amd64 -t "$LINUX_BUILDER_IMAGE" -f scripts/Dockerfile.linux-builder scripts
+fi
 docker run --rm --platform linux/amd64 \
   -v "${ROOT_DIR}:/work" \
   -v blitz-linux-cargo-cache:/root/.cargo/registry \
   -v blitz-linux-target-cache:/work/target-linux \
   -w /work \
-  ubuntu:24.04 bash -lc '
+  "$LINUX_BUILDER_IMAGE" bash -lc '
     set -euo pipefail
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq \
-      curl ca-certificates pkg-config build-essential libssl-dev \
-      libwebkit2gtk-4.1-dev libgtk-3-dev \
-      libayatana-appindicator3-dev librsvg2-dev patchelf
-    if ! command -v cargo >/dev/null 2>&1; then
-      curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-    fi
-    export PATH="/root/.cargo/bin:${PATH}"
     CARGO_TARGET_DIR=/work/target-linux cargo build --release --locked
     if readelf -d /work/target-linux/release/blitz | grep -qi "libxdo"; then
       echo "ERROR: Linux blitz binary must not have a DT_NEEDED entry for libxdo" >&2

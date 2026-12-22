@@ -40,6 +40,8 @@ pub enum SidebarAction {
     Cut,
     Paste,
     OpenHistory,
+    ReplayHistory,
+    DiffHistory,
     SaveHistoryToCollection,
     SaveHistoryAsExample,
     ImportCollection,
@@ -64,7 +66,7 @@ pub struct SidebarEvent {
 }
 
 impl SidebarEvent {
-    fn new(action: SidebarAction, id: Option<Uuid>, collection_id: Option<Uuid>) -> Self {
+    pub(crate) fn new(action: SidebarAction, id: Option<Uuid>, collection_id: Option<Uuid>) -> Self {
         Self {
             action,
             id,
@@ -160,47 +162,7 @@ pub fn Sidebar(
 
     use_effect(move || {
         if let Some(menu) = ctx_menu() {
-            let x = menu.x;
-            let y = menu.y;
-            let script = format!(
-                r#"
-                requestAnimationFrame(() => {{
-                    const el = document.getElementById('sidebar-ctx-menu');
-                    if (!el) return;
-                    const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-                    const vw = document.documentElement.clientWidth || window.innerWidth;
-                    const vh = document.documentElement.clientHeight || window.innerHeight;
-                    const margin = 8;
-                    el.style.maxHeight = Math.max(120, Math.floor((vh - margin * 2) / zoom)) + 'px';
-                    const rect = el.getBoundingClientRect();
-                    const w = rect.width;
-                    const h = rect.height;
-                    let targetX = {x};
-                    let targetY = {y};
-                    if (targetX + w + margin > vw) {{
-                        targetX = Math.max(margin, vw - w - margin);
-                    }} else {{
-                        targetX = Math.max(margin, targetX);
-                    }}
-                    if (targetY + h + margin > vh) {{
-                        const flipped = targetY - h;
-                        targetY = flipped >= margin ? flipped : Math.max(margin, vh - h - margin);
-                    }} else {{
-                        targetY = Math.max(margin, targetY);
-                    }}
-                    el.style.left = (targetX / zoom) + 'px';
-                    el.style.top = (targetY / zoom) + 'px';
-                    const after = el.getBoundingClientRect();
-                    const dx = targetX - after.left;
-                    const dy = targetY - after.top;
-                    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {{
-                        el.style.left = (parseFloat(el.style.left) + dx / zoom) + 'px';
-                        el.style.top = (parseFloat(el.style.top) + dy / zoom) + 'px';
-                    }}
-                    el.style.visibility = 'visible';
-                }});
-                "#
-            );
+            let script = crate::ui::floating_menu_place_script("sidebar-ctx-menu", menu.x, menu.y);
             spawn(async move {
                 let _ = document::eval(&script).await;
             });
@@ -1324,101 +1286,11 @@ pub fn Sidebar(
             }
             } // .sidebar-collections
 
-            div { class: "sidebar-history",
-                button {
-                    class: "sidebar-history-toggle",
-                    r#type: "button",
-                    title: if history_collapsed { "Expand history" } else { "Collapse history" },
-                    onclick: move |_| on_event.call(SidebarEvent::new(
-                        SidebarAction::ToggleHistoryCollapse,
-                        None,
-                        None,
-                    )),
-                    span { class: "sidebar-history-chevron",
-                        if history_collapsed {
-                            super::icons::ActionIcon { name: "chevron-right", size: 14 }
-                        } else {
-                            super::icons::ActionIcon { name: "chevron-down", size: 14 }
-                        }
-                    }
-                    span { class: "type-label", "History" }
-                }
-                if !history_collapsed {
-                    {
-                        let history_guard = history.read();
-                        if history_guard.is_empty() {
-                            rsx! { p { class: "hint", "Empty — Send to log." } }
-                        } else {
-                            rsx! {
-                                div { class: "history-list",
-                                    for entry in history_guard.iter().take(40) {
-                                {
-                                    let id = entry.id;
-                                    let method = entry.method;
-                                    let url = truncate(&entry.url, 42);
-                                    let status = entry
-                                        .status
-                                        .map(|s| s.to_string())
-                                        .unwrap_or_else(|| "—".into());
-                                    let status_cls = match entry.status {
-                                        Some(s) if (200..400).contains(&s) => "history-status status-ok",
-                                        Some(_) => "history-status status-err",
-                                        None => "history-status status-pending",
-                                    };
-                                    let when = entry.at.with_timezone(&chrono::Local).format("%H:%M:%S").to_string();
-                                    rsx! {
-                                        div { class: "history-row",
-                                            button {
-                                                class: "history-main",
-                                                title: "{entry.url}",
-                                                onclick: move |_| on_event.call(SidebarEvent::new(
-                                                    SidebarAction::OpenHistory,
-                                                    Some(id),
-                                                    None,
-                                                )),
-                                                if entry.draft.protocol != RequestProtocol::Http {
-                                                    span { class: "method-badge method-{entry.draft.protocol.badge_class()}",
-                                                        "{entry.draft.protocol.badge_label()}"
-                                                    }
-                                                } else {
-                                                    span { class: "method-badge method-{method_class(method)}",
-                                                        "{method.as_str()}"
-                                                    }
-                                                }
-                                                span { class: "{status_cls}", "{status}" }
-                                                span { class: "tree-label", "{url}" }
-                                                span { class: "history-time", "{when}" }
-                                            }
-                                            button {
-                                                class: "btn-icon",
-                                                title: "Save to collection",
-                                                aria_label: "Save to collection",
-                                                onclick: move |_| on_event.call(SidebarEvent::new(
-                                                    SidebarAction::SaveHistoryToCollection,
-                                                    Some(id),
-                                                    active_collection_id,
-                                                )),
-                                                super::icons::ActionIcon { name: "save", size: 17 }
-                                            }
-                                            button {
-                                                class: "btn-icon",
-                                                title: "Save response as example on matching request",
-                                                aria_label: "Save as example",
-                                                onclick: move |_| on_event.call(SidebarEvent::new(
-                                                    SidebarAction::SaveHistoryAsExample,
-                                                    Some(id),
-                                                    None,
-                                                )),
-                                                super::icons::ActionIcon { name: "duplicate", size: 17 }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        }
-                    }
-                }
+            super::sidebar_history::SidebarHistory {
+                history,
+                history_collapsed,
+                active_collection_id,
+                on_event,
             }
 
             if let Some(menu) = ctx_menu() {
@@ -1917,20 +1789,10 @@ pub fn Sidebar(
                                 }
                             }
                         }
-                        }
                     }
                 }
             }
         }
-    }
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let t: String = s.chars().take(max.saturating_sub(1)).collect();
-        format!("{t}…")
     }
 }
 

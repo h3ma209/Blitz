@@ -293,6 +293,24 @@ body {
   pointer-events: none !important;
 }
 
+.app-shell.pane-resizing-h,
+.app-shell.pane-resizing-h * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.app-shell.pane-resizing-h iframe,
+.app-shell.pane-resizing-h input,
+.app-shell.pane-resizing-h textarea,
+.app-shell.pane-resizing-h button {
+  pointer-events: none !important;
+}
+
 /* Appearance toggles (driven by UiSettings → class tokens + CSS vars) */
 .app-shell.density-compact {
   --space-1: 2px;
@@ -725,6 +743,7 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .theme-picker {
@@ -850,6 +869,8 @@ body {
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all var(--ease);
 }
@@ -1030,6 +1051,7 @@ body {
   border-radius: 6px;
   background: transparent;
   color: var(--text);
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--ease), color var(--ease);
 }
@@ -3121,6 +3143,11 @@ button.env-menu-row:hover,
   user-select: none;
 }
 
+.workbench.pane-resizing-h {
+  cursor: col-resize;
+  user-select: none;
+}
+
 /* Uniform stage slot between `.tab-strip` and `ConsolePanel` for any active view */
 .workbench-stage {
   display: flex;
@@ -3307,7 +3334,9 @@ button.env-menu-row:hover,
 }
 
 .pane-resize-h:hover::after,
-.pane-resize-h.active::after {
+.pane-resize-h.active::after,
+.workbench-split.layout-row > .pane-resize-h:hover::after,
+.workbench-split.layout-row > .pane-resize-h.active::after {
   background: var(--accent);
   box-shadow: 0 0 6px var(--focus-ring);
 }
@@ -3416,6 +3445,8 @@ button.env-menu-row:hover,
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   gap: 7px;
   padding: 6px 12px;
   border: 1px solid transparent;

@@ -22,6 +22,9 @@ pub enum AssertionKind {
     HeaderEquals { name: String, value: String },
     BodyContains { text: String },
     TimeUnder { ms: u64 },
+    /// Validates the JSON response body against a JSON Schema subset
+    /// (`type`, `required`, `properties`, `items`, `enum`, `minLength`/`maxLength`, `minimum`/`maximum`, `pattern`).
+    JsonSchema { schema: String },
 }
 
 impl AssertionKind {
@@ -36,6 +39,7 @@ impl AssertionKind {
             Self::HeaderEquals { name, value } => format!("Header {name} = {value}"),
             Self::BodyContains { text } => format!("Body contains \"{text}\""),
             Self::TimeUnder { ms } => format!("Response time < {ms} ms"),
+            Self::JsonSchema { .. } => "Matches JSON Schema".into(),
         }
     }
 
@@ -50,6 +54,7 @@ impl AssertionKind {
             Self::HeaderEquals { .. } => "header_equals",
             Self::BodyContains { .. } => "body_contains",
             Self::TimeUnder { .. } => "time_under",
+            Self::JsonSchema { .. } => "json_schema",
         }
     }
 
@@ -76,6 +81,9 @@ impl AssertionKind {
                 text: String::new(),
             },
             "time_under" => Self::TimeUnder { ms: 500 },
+            "json_schema" => Self::JsonSchema {
+                schema: "{\n  \"type\": \"object\",\n  \"required\": []\n}".into(),
+            },
             _ => return None,
         })
     }
@@ -91,6 +99,7 @@ impl AssertionKind {
             ("header_equals", "Header equals"),
             ("body_contains", "Body contains text"),
             ("time_under", "Response time under (ms)"),
+            ("json_schema", "Matches JSON Schema"),
         ]
     }
 }
@@ -218,6 +227,63 @@ pub fn merge_assertions(existing: &mut Vec<Assertion>, incoming: Vec<Assertion>)
     added
 }
 
+/// Infer a starter JSON Schema (depth-capped at 4) from an observed JSON value.
+pub fn infer_json_schema(val: &serde_json::Value) -> serde_json::Value {
+    infer_schema_depth(val, 0)
+}
+
+fn infer_schema_depth(val: &serde_json::Value, depth: usize) -> serde_json::Value {
+    use serde_json::{json, Map, Value};
+    match val {
+        Value::Null => json!({ "type": "null" }),
+        Value::Bool(_) => json!({ "type": "boolean" }),
+        Value::Number(n) => {
+            if n.is_i64() || n.is_u64() {
+                json!({ "type": "integer" })
+            } else {
+                json!({ "type": "number" })
+            }
+        }
+        Value::String(_) => json!({ "type": "string" }),
+        Value::Array(items) => {
+            if depth >= 4 || items.is_empty() {
+                json!({ "type": "array" })
+            } else {
+                json!({
+                    "type": "array",
+                    "items": infer_schema_depth(&items[0], depth + 1),
+                })
+            }
+        }
+        Value::Object(map) => {
+            if depth >= 4 {
+                return json!({ "type": "object" });
+            }
+            let mut required = Vec::new();
+            let mut props = Map::new();
+            for (k, v) in map.iter().take(32) {
+                required.push(Value::String(k.clone()));
+                props.insert(k.clone(), infer_schema_depth(v, depth + 1));
+            }
+            json!({
+                "type": "object",
+                "required": required,
+                "properties": props,
+            })
+        }
+    }
+}
+
+/// Build a starter [`AssertionKind::JsonSchema`] assertion from a JSON object/array body.
+pub fn suggest_schema_from_body(body: &str) -> Option<Assertion> {
+    let val: serde_json::Value = serde_json::from_str(body).ok()?;
+    if !matches!(val, serde_json::Value::Object(_) | serde_json::Value::Array(_)) {
+        return None;
+    }
+    let schema = serde_json::to_string_pretty(&infer_json_schema(&val)).ok()?;
+    Some(Assertion::new(AssertionKind::JsonSchema { schema }))
+}
+
 const PATH_HELPER: &str = r#"function __bzPath(o, p) {
   var parts = String(p).replace(/^\$\.?/, "").replace(/\[(\d+)\]/g, ".$1").split(".").filter(function (x) { return x.length > 0; });
   var cur = o;
@@ -228,6 +294,47 @@ const PATH_HELPER: &str = r#"function __bzPath(o, p) {
   return cur;
 }
 function __bzJson() { return blitz.response.json(); }
+function __bzCheckSchema(val, schema, path) {
+  if (!schema || typeof schema !== "object") return;
+  if (schema.type !== undefined) {
+    var types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    var actual = val === null ? "null" : Array.isArray(val) ? "array" : typeof val;
+    var ok = types.indexOf(actual) !== -1 || (types.indexOf("integer") !== -1 && typeof val === "number" && Math.floor(val) === val);
+    if (!ok) throw new Error(path + ": expected type " + types.join("|") + ", got " + actual);
+  }
+  if (Array.isArray(schema.enum)) {
+    var matched = false;
+    for (var ei = 0; ei < schema.enum.length; ei++) {
+      if (JSON.stringify(schema.enum[ei]) === JSON.stringify(val)) { matched = true; break; }
+    }
+    if (!matched) throw new Error(path + ": value not in enum");
+  }
+  if (typeof val === "string") {
+    if (typeof schema.minLength === "number" && val.length < schema.minLength) throw new Error(path + ": length < " + schema.minLength);
+    if (typeof schema.maxLength === "number" && val.length > schema.maxLength) throw new Error(path + ": length > " + schema.maxLength);
+    if (typeof schema.pattern === "string" && !(new RegExp(schema.pattern)).test(val)) throw new Error(path + ": does not match /" + schema.pattern + "/");
+  }
+  if (typeof val === "number") {
+    if (typeof schema.minimum === "number" && val < schema.minimum) throw new Error(path + ": value < " + schema.minimum);
+    if (typeof schema.maximum === "number" && val > schema.maximum) throw new Error(path + ": value > " + schema.maximum);
+  }
+  if (Array.isArray(val) && schema.items) {
+    for (var ai = 0; ai < val.length; ai++) __bzCheckSchema(val[ai], schema.items, path + "[" + ai + "]");
+  }
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    if (Array.isArray(schema.required)) {
+      for (var ri = 0; ri < schema.required.length; ri++) {
+        var rk = schema.required[ri];
+        if (!Object.prototype.hasOwnProperty.call(val, rk)) throw new Error(path + ": missing required property \"" + rk + "\"");
+      }
+    }
+    if (schema.properties && typeof schema.properties === "object") {
+      for (var pk in schema.properties) {
+        if (Object.prototype.hasOwnProperty.call(val, pk)) __bzCheckSchema(val[pk], schema.properties[pk], path + "." + pk);
+      }
+    }
+  }
+}
 "#;
 
 fn compile_one(a: &AssertionKind) -> String {
@@ -267,6 +374,10 @@ fn compile_one(a: &AssertionKind) -> String {
         AssertionKind::TimeUnder { ms } => {
             format!("blitz.expect(blitz.response.responseTime).to.be.below({ms});")
         }
+        AssertionKind::JsonSchema { schema } => format!(
+            "var sch = JSON.parse({s}); __bzCheckSchema(__bzJson(), sch, \"$\");",
+            s = js_str(schema)
+        ),
     };
     format!("blitz.test({name}, function () {{ {body} }});\n")
 }
@@ -485,5 +596,60 @@ mod tests {
         );
         assert_eq!(added, 1);
         assert_eq!(existing.len(), 2);
+    }
+
+    #[test]
+    fn json_schema_assertion_passes_and_fails() {
+        let valid_schema = r#"{
+            "type": "object",
+            "required": ["data"],
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": { "id": { "type": "integer", "minimum": 1 } }
+                }
+            }
+        }"#;
+        let bad_schema = r#"{ "type": "object", "required": ["missing_key"] }"#;
+        let script = assertions_to_script(&[
+            Assertion::new(AssertionKind::JsonSchema { schema: valid_schema.into() }),
+            Assertion::new(AssertionKind::JsonSchema { schema: bad_schema.into() }),
+        ]);
+        let mut ctx = VariableContext::default();
+        let out = run_js_sandbox(&script, "test", &mut ctx, Some(&resp()));
+        assert_eq!(out.tests.len(), 2);
+        assert!(out.tests[0].passed, "expected valid schema to pass: {:?}", out.tests[0].message);
+        assert!(!out.tests[1].passed, "expected missing required key to fail");
+        assert!(out.tests[1].message.contains("missing_key"));
+    }
+
+    #[test]
+    fn infer_json_schema_roundtrips_through_validator() {
+        let body = r#"{"id": 42, "name": "alice", "active": true, "tags": ["admin"]}"#;
+        let assertion = suggest_schema_from_body(body).expect("schema suggested");
+        let script = assertions_to_script(&[assertion]);
+        let mut ctx = VariableContext::default();
+        let ok_resp = SandboxResponse {
+            status: 200,
+            status_text: "OK".into(),
+            headers: vec![],
+            body: body.into(),
+            response_time: 10,
+        };
+        let pass = run_js_sandbox(&script, "test", &mut ctx, Some(&ok_resp));
+        assert_eq!(pass.tests.len(), 1);
+        assert!(pass.tests[0].passed, "{:?}", pass.tests[0].message);
+
+        let bad_resp = SandboxResponse {
+            status: 200,
+            status_text: "OK".into(),
+            headers: vec![],
+            body: r#"{"id": "not-an-int", "name": "alice", "active": true, "tags": ["admin"]}"#.into(),
+            response_time: 10,
+        };
+        let fail = run_js_sandbox(&script, "test", &mut ctx, Some(&bad_resp));
+        assert!(!fail.tests[0].passed);
+        assert!(suggest_schema_from_body("plain text").is_none());
     }
 }
