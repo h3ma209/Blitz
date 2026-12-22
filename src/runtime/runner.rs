@@ -1,6 +1,6 @@
 //! Collection Runner — sequential requests, iterations, delay, data files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -9,16 +9,17 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
+use chrono::Utc;
 use uuid::Uuid;
 
 use crate::core::{
     folder_path_to_request, grpc_unary_with_headers, resolve_ancestor_auth, sse_listen,
-    AppSettings, AuthConfig, AuthType, Collection, CollectionItem, CookieJar, RequestDraft,
+    AppSettings, AuthConfig, AuthType, Collection, CollectionItem, ConsoleLine, CookieJar, RequestDraft,
     RequestProtocol, ResponseView, TestResult, VariableContext,
 };
 use crate::secrets::SecretsStore;
 
-use super::pipeline::{send_request_with_options, ExecutionHints, SendOptions};
+use super::pipeline::{send_request_with_options, ExecutionHints, SendError, SendOptions};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RunnerItemResult {
@@ -40,10 +41,18 @@ pub struct RunnerItemResult {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunnerReport {
     pub results: Vec<RunnerItemResult>,
-    pub console: Vec<String>,
+    pub console: Vec<ConsoleLine>,
+    /// Why the run ended before covering its planned sequence; `None` = ran to completion.
+    pub stopped: Option<String>,
 }
 
 impl RunnerReport {
+    /// Console messages joined by newline, for the results view and exports.
+    pub fn console_text(&self) -> String {
+        let lines: Vec<&str> = self.console.iter().map(|l| l.message.as_str()).collect();
+        lines.join("\n")
+    }
+
     pub fn passed_count(&self) -> usize {
         self.results.iter().filter(|r| r.passed).count()
     }
@@ -104,28 +113,90 @@ impl RunnerReport {
     }
 }
 
+/// Stops runaway setNextRequest loops. Fixed rather than scaled by request count:
+/// a single request may legitimately loop hundreds of times over a data list.
+const MAX_STEPS_PER_ITERATION: usize = 10_000;
+
+/// Latest results kept for the live view; the full list arrives with the final report.
+const LIVE_RESULTS_CAP: usize = 100;
+
+/// One row of the live view (no headers/body, so polling snapshots stays cheap).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunnerLiveItem {
+    /// 1-based position in the run; unique even when setNextRequest repeats a request.
+    pub seq: usize,
+    pub iteration: usize,
+    pub method: String,
+    pub folder_path: String,
+    pub name: String,
+    pub passed: bool,
+    pub status: Option<u16>,
+    pub elapsed_ms: Option<u128>,
+    pub tests_passed: usize,
+    pub tests_total: usize,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct RunnerProgress {
+    /// Requests actually run; exceeds `total` when setNextRequest loops.
     pub completed: AtomicUsize,
+    /// 1-based step now running within the planned sequence (moves back on a loop).
+    pub position: AtomicUsize,
+    /// Planned steps: requests × iterations.
     pub total: AtomicUsize,
     pub passed: AtomicUsize,
     pub failed: AtomicUsize,
     pub current_label: Mutex<String>,
+    /// Newest first, at most `LIVE_RESULTS_CAP`.
+    pub recent: Mutex<VecDeque<RunnerLiveItem>>,
+    /// Console lines not yet taken by the UI, so the log fills while the run goes on.
+    pub console: Mutex<Vec<ConsoleLine>>,
+}
+
+impl RunnerProgress {
+    /// Take the console lines published since the last call.
+    pub fn take_console(&self) -> Vec<ConsoleLine> {
+        self.console.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default()
+    }
+}
+
+/// Publish report lines added since `sent` to the live console.
+fn publish_console(progress: Option<&Arc<RunnerProgress>>, report: &RunnerReport, sent: &mut usize) {
+    if let Some(Ok(mut out)) = progress.map(|p| p.console.lock()) {
+        out.extend_from_slice(&report.console[*sent..]);
+    }
+    *sent = report.console.len();
+}
+
+/// Sleep `ms`, waking early when the run is cancelled.
+fn delay_unless_cancelled(ms: u64, cancel: Option<&Arc<AtomicBool>>) {
+    let end = std::time::Instant::now() + Duration::from_millis(ms);
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return;
+        }
+        thread::sleep(left.min(Duration::from_millis(50)));
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunnerProgressSnapshot {
     pub completed: usize,
+    pub position: usize,
     pub total: usize,
     pub passed: usize,
     pub failed: usize,
     pub current_label: String,
+    pub recent: Vec<RunnerLiveItem>,
 }
 
 impl RunnerProgress {
     pub fn snapshot(&self) -> RunnerProgressSnapshot {
         RunnerProgressSnapshot {
             completed: self.completed.load(Ordering::Relaxed),
+            position: self.position.load(Ordering::Relaxed),
             total: self.total.load(Ordering::Relaxed),
             passed: self.passed.load(Ordering::Relaxed),
             failed: self.failed.load(Ordering::Relaxed),
@@ -133,6 +204,11 @@ impl RunnerProgress {
                 .current_label
                 .lock()
                 .map(|s| s.clone())
+                .unwrap_or_default(),
+            recent: self
+                .recent
+                .lock()
+                .map(|r| r.iter().cloned().collect())
                 .unwrap_or_default(),
         }
     }
@@ -154,6 +230,22 @@ pub struct RunnerConfig {
     pub cancel: Option<Arc<AtomicBool>>,
     /// Optional live progress tracker polled by the UI during execution.
     pub progress: Option<Arc<RunnerProgress>>,
+}
+
+/// Level for a line of `ResponseView::console_messages`: the pipeline marks traffic
+/// with arrows, everything else in there comes from scripts.
+fn response_console_line(msg: &str, status: u16) -> ConsoleLine {
+    if msg.starts_with("→ ") {
+        ConsoleLine::network(msg)
+    } else if msg.starts_with("← ") {
+        if status >= 400 {
+            ConsoleLine::error(msg)
+        } else {
+            ConsoleLine::network(msg)
+        }
+    } else {
+        ConsoleLine::script(msg)
+    }
 }
 
 fn item_passed(view: &ResponseView) -> bool {
@@ -245,7 +337,45 @@ pub fn load_data_rows(path: &str) -> Result<Vec<HashMap<String, String>>, String
     if path.is_empty() {
         return Ok(vec![HashMap::new()]);
     }
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    parse_data_rows(&fs::read_to_string(path).map_err(|e| e.to_string())?)
+}
+
+/// Split CSV text into records, honoring `"quoted, values"`, `""` escapes and line
+/// breaks inside quotes. Blank lines are skipped.
+fn csv_records(text: &str) -> Vec<Vec<String>> {
+    let mut records = Vec::new();
+    let mut record = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                cell.push('"');
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => record.push(std::mem::take(&mut cell).trim().to_string()),
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
+                record.push(std::mem::take(&mut cell).trim().to_string());
+                let row = std::mem::take(&mut record);
+                if row.iter().any(|c| !c.is_empty()) {
+                    records.push(row);
+                }
+            }
+            _ => cell.push(c),
+        }
+    }
+    record.push(cell.trim().to_string());
+    if record.iter().any(|c| !c.is_empty()) {
+        records.push(record);
+    }
+    records
+}
+
+/// Parse iteration rows from CSV (header row) or a JSON array of objects.
+pub fn parse_data_rows(text: &str) -> Result<Vec<HashMap<String, String>>, String> {
     let trimmed = text.trim();
     if trimmed.starts_with('[') {
         let arr: Vec<serde_json::Value> =
@@ -272,19 +402,10 @@ pub fn load_data_rows(path: &str) -> Result<Vec<HashMap<String, String>>, String
         return Ok(rows);
     }
     // CSV
-    let mut lines = trimmed.lines().filter(|l| !l.trim().is_empty());
-    let header = lines
-        .next()
-        .ok_or_else(|| "CSV empty".to_string())?
-        .split(',')
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .collect::<Vec<_>>();
+    let mut records = csv_records(trimmed).into_iter();
+    let header = records.next().ok_or_else(|| "CSV empty".to_string())?;
     let mut rows = Vec::new();
-    for line in lines {
-        let cols: Vec<_> = line
-            .split(',')
-            .map(|s| s.trim().trim_matches('"').to_string())
-            .collect();
+    for cols in records {
         let mut map = HashMap::new();
         for (i, h) in header.iter().enumerate() {
             map.insert(h.clone(), cols.get(i).cloned().unwrap_or_default());
@@ -309,7 +430,7 @@ pub fn run_collection_with_config(
     let data_rows = match load_data_rows(&config.data_file) {
         Ok(r) => r,
         Err(e) => {
-            report.console.push(format!("runner: data file error: {e}"));
+            report.console.push(ConsoleLine::error(format!("runner: data file error: {e}")));
             vec![HashMap::new()]
         }
     };
@@ -345,16 +466,17 @@ pub fn run_collection_with_config(
             .collect();
     }
 
-    report.console.push(format!(
+    report.console.push(ConsoleLine::info(format!(
         "runner: {} request(s) × {iterations} iter in «{}»",
         scoped_requests.len(),
         col.name
-    ));
+    )));
 
     if let Some(p) = &config.progress {
         p.total
             .store(scoped_requests.len().saturating_mul(iterations), Ordering::Relaxed);
         p.completed.store(0, Ordering::Relaxed);
+        p.position.store(0, Ordering::Relaxed);
         p.passed.store(0, Ordering::Relaxed);
         p.failed.store(0, Ordering::Relaxed);
     }
@@ -365,6 +487,7 @@ pub fn run_collection_with_config(
     let col_auth: AuthConfig = col.auth.clone();
     let mut aborted = false;
 
+    let mut console_sent = 0;
     let is_cancelled = || {
         config
             .cancel
@@ -373,10 +496,12 @@ pub fn run_collection_with_config(
     };
 
     for iter in 0..iterations {
-        if aborted || is_cancelled() {
-            if is_cancelled() {
-                report.console.push("runner: cancelled by user".into());
-            }
+        if aborted {
+            break;
+        }
+        if is_cancelled() {
+            report.console.push(ConsoleLine::warn("runner: cancelled by user"));
+            report.stopped = Some("Cancelled by user".into());
             break;
         }
         let row = data_rows
@@ -389,30 +514,31 @@ pub fn run_collection_with_config(
             ctx.local.insert(k.clone(), v.clone());
         }
         let iter_json = serde_json::to_string(&row).unwrap_or_else(|_| "{}".into());
-        report
-            .console
-            .push(format!("runner: iteration {}/{}", iter + 1, iterations));
+        report.console.push(ConsoleLine::info(format!("runner: iteration {}/{}", iter + 1, iterations)));
 
         let mut i = 0usize;
         let mut next_override: Option<String> = None;
-        let max_steps = scoped_requests.len().saturating_mul(10).max(100);
         let mut steps = 0usize;
         while i < scoped_requests.len() {
             if is_cancelled() {
-                report.console.push("runner: cancelled by user".into());
+                report.console.push(ConsoleLine::warn("runner: cancelled by user"));
+                report.stopped = Some("Cancelled by user".into());
                 aborted = true;
                 break;
             }
-            if steps >= max_steps {
-                report.console.push(format!(
-                    "runner: max step limit ({max_steps}) reached in iteration — aborting cycle"
+            if steps >= MAX_STEPS_PER_ITERATION {
+                report.console.push(ConsoleLine::warn(format!(
+                    "runner: max step limit ({MAX_STEPS_PER_ITERATION}) reached in iteration — aborting cycle"
+                )));
+                report.stopped = Some(format!(
+                    "Limit of {MAX_STEPS_PER_ITERATION} requests per iteration reached"
                 ));
                 break;
             }
             steps += 1;
             if let Some(name) = next_override.take() {
                 if name.is_empty() {
-                    report.console.push("runner: setNextRequest(null) — stop".into());
+                    report.console.push(ConsoleLine::info("runner: setNextRequest(null) — stop"));
                     break;
                 }
                 if let Some(idx) = scoped_requests.iter().position(|(_, r)| {
@@ -422,11 +548,15 @@ pub fn run_collection_with_config(
                 }) {
                     i = idx;
                 } else {
-                    report
-                        .console
-                        .push(format!("runner: setNextRequest «{name}» not found"));
+                    report.console.push(ConsoleLine::error(format!("runner: setNextRequest «{name}» not found")));
+                    report.stopped = Some(format!("setNextRequest target «{name}» not found"));
                     break;
                 }
+            }
+
+            if let Some(p) = &config.progress {
+                p.position
+                    .store(iter * scoped_requests.len() + i + 1, Ordering::Relaxed);
             }
 
             let (folder_path, req) = &scoped_requests[i];
@@ -467,7 +597,7 @@ pub fn run_collection_with_config(
                     );
                 }
             }
-            report.console.push(format!(
+            report.console.push(ConsoleLine::info(format!(
                 "runner: → {} {}{}",
                 req_badge,
                 if folder_path.is_empty() {
@@ -476,7 +606,7 @@ pub fn run_collection_with_config(
                     format!("{folder_path}/")
                 },
                 req.name
-            ));
+            )));
 
             let ancestor = resolve_ancestor_auth(std::slice::from_ref(col), req.id);
             let ancestor_label = ancestor.as_ref().map(|(_, origin)| {
@@ -499,7 +629,7 @@ pub fn run_collection_with_config(
                 let hdrs = resolve_protocol_headers(req, ctx);
                 let res = grpc_unary_with_headers(&endpoint, &grpc_method, &body, &hdrs);
                 item_passed_flag = res.grpc_status == 0 && res.error.is_none();
-                report.console.extend(res.log.iter().cloned());
+                report.console.extend(res.log.iter().cloned().map(ConsoleLine::network));
                 report.results.push(RunnerItemResult {
                     request_id: req.id,
                     name: req.name.clone(),
@@ -526,7 +656,7 @@ pub fn run_collection_with_config(
                 match sse_listen(&url, &hdrs, 5, 3000) {
                     Ok((log, events)) => {
                         item_passed_flag = true;
-                        report.console.extend(log);
+                        report.console.extend(log.into_iter().map(ConsoleLine::network));
                         let summary = events
                             .iter()
                             .map(|e| format!("{}: {}", e.event, e.data))
@@ -550,7 +680,7 @@ pub fn run_collection_with_config(
                     }
                     Err(e) => {
                         item_passed_flag = false;
-                        report.console.push(format!("runner: sse error {e}"));
+                        report.console.push(ConsoleLine::error(format!("runner: sse error {e}")));
                         report.results.push(RunnerItemResult {
                             request_id: req.id,
                             name: req.name.clone(),
@@ -570,10 +700,10 @@ pub fn run_collection_with_config(
                 }
             } else if req.protocol != RequestProtocol::Http {
                 let label = format!("{:?}", req.protocol);
-                report.console.push(format!(
+                report.console.push(ConsoleLine::warn(format!(
                     "runner: skipped interactive protocol {label} for «{}»",
                     req.name
-                ));
+                )));
                 item_passed_flag = true;
                 report.results.push(RunnerItemResult {
                     request_id: req.id,
@@ -591,6 +721,7 @@ pub fn run_collection_with_config(
                     iteration: iter + 1,
                 });
             } else {
+                let sent_at = Utc::now();
                 let result = send_request_with_options(
                     req,
                     ctx,
@@ -614,7 +745,17 @@ pub fn run_collection_with_config(
                     Ok(view) => {
                         let passed = item_passed(&view);
                         item_passed_flag = passed;
-                        report.console.extend(view.console_messages.iter().cloned());
+                        // Messages arrive in one batch with the response: stamp those up to
+                        // the response line with the start time, the rest with now.
+                        let mut responded = false;
+                        for m in &view.console_messages {
+                            responded |= m.starts_with("← ");
+                            let mut line = response_console_line(m, view.status);
+                            if !responded {
+                                line.at = sent_at;
+                            }
+                            report.console.push(line);
+                        }
                         report.results.push(RunnerItemResult {
                             request_id: req.id,
                             name: req.name.clone(),
@@ -631,9 +772,16 @@ pub fn run_collection_with_config(
                             iteration: iter + 1,
                         });
                     }
+                    // Stopped by the user mid-request: neither a pass nor a failure.
+                    Err(SendError::Cancelled) => {
+                        report.console.push(ConsoleLine::warn(format!("runner: cancelled by user during «{}»", req.name)));
+                        report.stopped = Some(format!("Cancelled by user during «{}»", req.name));
+                        aborted = true;
+                        break;
+                    }
                     Err(e) => {
                         item_passed_flag = false;
-                        report.console.push(format!("runner: error {e}"));
+                        report.console.push(ConsoleLine::error(format!("runner: error {e}")));
                         report.results.push(RunnerItemResult {
                             request_id: req.id,
                             name: req.name.clone(),
@@ -653,8 +801,25 @@ pub fn run_collection_with_config(
                 }
             }
 
+            publish_console(config.progress.as_ref(), &report, &mut console_sent);
             if let Some(p) = &config.progress {
-                p.completed.fetch_add(1, Ordering::Relaxed);
+                let seq = p.completed.fetch_add(1, Ordering::Relaxed) + 1;
+                if let (Some(r), Ok(mut recent)) = (report.results.last(), p.recent.lock()) {
+                    recent.push_front(RunnerLiveItem {
+                        seq,
+                        iteration: r.iteration,
+                        method: r.method.clone(),
+                        folder_path: r.folder_path.clone(),
+                        name: r.name.clone(),
+                        passed: r.passed,
+                        status: r.status,
+                        elapsed_ms: r.elapsed_ms,
+                        tests_passed: r.test_results.iter().filter(|t| t.passed).count(),
+                        tests_total: r.test_results.len(),
+                        error: r.error.clone(),
+                    });
+                    recent.truncate(LIVE_RESULTS_CAP);
+                }
                 if item_passed_flag {
                     p.passed.fetch_add(1, Ordering::Relaxed);
                 } else {
@@ -663,39 +828,38 @@ pub fn run_collection_with_config(
             }
 
             if config.stop_on_error && !item_passed_flag {
-                report
-                    .console
-                    .push("runner: stop_on_error triggered — aborting run".into());
+                report.console.push(ConsoleLine::warn("runner: stop_on_error triggered — aborting run"));
+                report.stopped = Some(format!("Stopped on first failure («{}»)", req.name));
                 aborted = true;
                 break;
             }
 
             if hints.skip_request {
-                report.console.push("runner: skipRequest noted".into());
+                report.console.push(ConsoleLine::info("runner: skipRequest noted"));
             }
             if let Some(nr) = hints.next_request {
                 next_override = Some(nr);
-                if config.delay_ms > 0 {
-                    thread::sleep(Duration::from_millis(config.delay_ms));
-                }
+                delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
                 continue;
             }
 
             i += 1;
-            if config.delay_ms > 0 && i < scoped_requests.len() {
-                thread::sleep(Duration::from_millis(config.delay_ms));
+            if i < scoped_requests.len() {
+                delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
             }
         }
-        if !aborted && config.delay_ms > 0 && iter + 1 < iterations {
-            thread::sleep(Duration::from_millis(config.delay_ms));
+        if !aborted && iter + 1 < iterations {
+            delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
         }
     }
 
-    report.console.push(format!(
-        "runner: done — {} passed, {} failed",
+    report.console.push(ConsoleLine::info(format!(
+        "runner: {} — {} passed, {} failed",
+        report.stopped.as_deref().unwrap_or("done"),
         report.passed_count(),
         report.failed_count()
-    ));
+    )));
+    publish_console(config.progress.as_ref(), &report, &mut console_sent);
     report
 }
 
@@ -770,6 +934,7 @@ mod tests {
                 },
             ],
             console: vec![],
+            stopped: None,
         };
         assert_eq!(rep.total_duration_ms(), 40);
         assert_eq!(rep.avg_duration_ms(), 20);
@@ -839,7 +1004,184 @@ mod tests {
             },
         );
         assert!(rep_c.results.is_empty());
-        assert!(rep_c.console.iter().any(|l| l.contains("cancelled")));
+        assert!(rep_c.console.iter().any(|l| l.message.contains("cancelled")));
+    }
+
+    #[test]
+    fn response_console_lines_get_levels() {
+        use crate::core::ConsoleLevel::{Error, Network, Script};
+        let level = |m, status| response_console_line(m, status).level;
+        assert_eq!(level("→ POST http://x", 500), Network);
+        assert_eq!(level("← 201 Created (1 ms, 5 bytes)", 201), Network);
+        assert_eq!(level("← 500 Internal Server Error", 500), Error);
+        assert_eq!(level("tests/console: → done", 200), Script);
+    }
+
+    #[test]
+    fn small_selection_may_loop_past_one_hundred() {
+        let mut col = Collection::new("LongLoop");
+        col.add_request(RequestDraft {
+            name: "Self".into(),
+            url: "http://127.0.0.1:1/nope".into(),
+            pre_request_script: r#"const n = Number(pm.environment.get("n") || 0) + 1;
+                pm.environment.set("n", String(n));
+                if (n < 120) pm.execution.setNextRequest("Self");"#
+                .into(),
+            ..Default::default()
+        });
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &RunnerConfig::default(),
+        );
+        assert_eq!(rep.results.len(), 120);
+        assert_eq!(rep.stopped, None);
+    }
+
+    #[test]
+    fn csv_rows_support_quoted_commas_and_quotes() {
+        let rows = parse_data_rows("name, city\n\"Doe, Jane\",Hue\nBob,\"the \"\"big\"\" one\"\nAn\n").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["name"], "Doe, Jane");
+        assert_eq!(rows[0]["city"], "Hue");
+        assert_eq!(rows[1]["city"], "the \"big\" one");
+        assert_eq!(rows[2]["city"], "");
+
+        let rows = parse_data_rows("note,id\r\n\"line one\r\nline two\",1\r\n\r\nplain,2\r\n").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["note"], "line one\r\nline two");
+        assert_eq!(rows[0]["id"], "1");
+        assert_eq!(rows[1]["note"], "plain");
+    }
+
+    #[test]
+    fn stop_cuts_delay_short_and_console_streams_live() {
+        let mut col = Collection::new("Delay");
+        for n in ["A", "B"] {
+            col.add_request(RequestDraft {
+                name: n.into(),
+                url: "http://127.0.0.1:1/nope".into(),
+                ..Default::default()
+            });
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(RunnerProgress::default());
+        let (flag, live) = (cancel.clone(), progress.clone());
+        let watcher = thread::spawn(move || {
+            // The first result is published before the 10 s delay starts.
+            while live.completed.load(Ordering::Relaxed) == 0 {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let early = live.take_console();
+            flag.store(true, Ordering::SeqCst);
+            early
+        });
+        let started = std::time::Instant::now();
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &RunnerConfig {
+                delay_ms: 10_000,
+                cancel: Some(cancel),
+                progress: Some(progress.clone()),
+                ..Default::default()
+            },
+        );
+        let early = watcher.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        assert_eq!(rep.results.len(), 1);
+        assert_eq!(rep.stopped.as_deref(), Some("Cancelled by user"));
+        assert!(early.iter().any(|l| l.message.contains("→ GET A")), "{early:?}");
+        let mut streamed = early;
+        streamed.extend(progress.take_console());
+        let all: Vec<_> = rep.console.iter().map(|l| &l.message).collect();
+        assert_eq!(streamed.iter().map(|l| &l.message).collect::<Vec<_>>(), all);
+    }
+
+    #[test]
+    fn cancel_mid_request_is_not_a_failure() {
+        // Accepts the connection (backlog) but never answers.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut col = Collection::new("Cancel");
+        col.add_request(RequestDraft {
+            name: "Hangs".into(),
+            url: format!("http://{}/", server.local_addr().unwrap()),
+            ..Default::default()
+        });
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(RunnerProgress::default());
+        let flag = cancel.clone();
+        let stopper = thread::spawn(move || {
+            // Cancel only once the request is really in flight.
+            let conn = server.accept().unwrap();
+            flag.store(true, Ordering::SeqCst);
+            (server, conn)
+        });
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &RunnerConfig {
+                iterations: 2,
+                cancel: Some(cancel),
+                progress: Some(progress.clone()),
+                ..Default::default()
+            },
+        );
+        let _keep_open = stopper.join().unwrap();
+        assert!(rep.results.is_empty());
+        assert_eq!(progress.snapshot().failed, 0);
+        assert!(rep.console.iter().any(|l| l.message.contains("during «Hangs»")));
+        assert_eq!(rep.stopped.as_deref(), Some("Cancelled by user during «Hangs»"));
+    }
+
+    #[test]
+    fn progress_tracks_position_and_runs_with_set_next_request() {
+        let run = |second_script: &str| {
+            let mut col = Collection::new("Loop");
+            for (name, script) in [("A", ""), ("B", second_script), ("C", "")] {
+                col.add_request(RequestDraft {
+                    name: name.into(),
+                    url: "http://127.0.0.1:1/nope".into(),
+                    pre_request_script: script.into(),
+                    ..Default::default()
+                });
+            }
+            let progress = Arc::new(RunnerProgress::default());
+            let rep = run_collection_with_config(
+                &col,
+                &mut VariableContext::default(),
+                &mut CookieJar::default(),
+                None,
+                None,
+                &RunnerConfig {
+                    progress: Some(progress.clone()),
+                    ..Default::default()
+                },
+            );
+            let snap = progress.snapshot();
+            assert_eq!(rep.stopped, None);
+            // Live view mirrors the report, newest first, including repeated requests.
+            let live: Vec<_> = snap.recent.iter().rev().map(|r| (r.seq, &r.name)).collect();
+            let full: Vec<_> = rep.results.iter().enumerate().map(|(i, r)| (i + 1, &r.name)).collect();
+            assert_eq!(live, full);
+            (rep.results.len(), snap.completed, snap.position, snap.total)
+        };
+        // B jumps back to A once: A B A B C
+        let back = r#"if (!pm.environment.get("looped")) {
+            pm.environment.set("looped", "1");
+            pm.execution.setNextRequest("A");
+        }"#;
+        assert_eq!(run(back), (5, 5, 3, 3));
+        assert_eq!(run(""), (3, 3, 3, 3));
     }
 
     #[test]
@@ -889,5 +1231,6 @@ mod tests {
         assert_eq!(rep.results[0].name, "FirstFail");
         assert_eq!(rep.results[0].folder_path, "API");
         assert!(!rep.results[0].passed);
+        assert!(rep.stopped.is_some_and(|s| s.contains("first failure")));
     }
 }

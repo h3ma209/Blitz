@@ -6,6 +6,7 @@ use std::sync::{
 use std::time::Duration;
 use uuid::Uuid;
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use crate::core::{
@@ -14,7 +15,7 @@ use crate::core::{
     import_auto_bundle, is_rebase_in_progress, limitations_blurb, pull_workspace, purge_from_trash,
     push_console, push_workspace, reorder_environments, restore_from_trash,
     run_performance_with_cancel, save_request_to_collections, snippet_languages,
-    valid_move_destinations, Collection, ConsoleLine, Cookie, EnvVar, Environment, KeyValue,
+    valid_move_destinations, Collection, Cookie, EnvVar, Environment, KeyValue,
     RequestDraft, VariableContext,
 };
 use crate::runtime::{
@@ -591,15 +592,15 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
     let mut runner_tab_open = st.runner_tab_open;
     let mut runner_running = st.runner_running;
     let mut runner_report = st.runner_report;
-    let mut runner_cancel = use_signal(|| None::<Arc<AtomicBool>>);
-    let mut runner_progress = use_signal(|| None::<RunnerProgressSnapshot>);
+    let mut runner_cancel = st.runner_cancel;
+    let mut runner_progress = st.runner_progress;
     let mut show_perf = st.show_perf;
     let mut perf_tab_open = st.perf_tab_open;
     let mut perf_running = st.perf_running;
     let mut perf_report = st.perf_report;
     let mut perf_vus = st.perf_vus;
     let mut perf_secs = st.perf_secs;
-    let mut perf_cancel = use_signal(|| None::<Arc<AtomicBool>>);
+    let mut perf_cancel = st.perf_cancel;
     let mut show_team = st.show_team;
     let mut team_tab_open = st.team_tab_open;
     let mut team_syncing = st.team_syncing;
@@ -666,7 +667,6 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                     }
                     RunnerEvent::Run {
                         collection_id,
-                        folder_filter,
                         selected_request_ids,
                         environment_id,
                         iterations,
@@ -707,20 +707,39 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             iterations,
                             delay_ms,
                             data_file,
-                            folder_filter,
+                            // The panel already resolved folder scope into request ids.
+                            folder_filter: None,
                             selected_request_ids,
                             stop_on_error,
                             cancel: Some(cancel_flag),
                             progress: Some(progress_tracker.clone()),
                         };
                         let mut st = st;
-                        spawn(async move {
+                        let console_feed = progress_tracker.clone();
+                        let mut push_live_console = move || {
+                            let fresh = console_feed.take_console();
+                            if !fresh.is_empty() {
+                                let mut lines = console_lines();
+                                for line in fresh {
+                                    push_console(&mut lines, line);
+                                }
+                                console_lines.set(lines);
+                            }
+                        };
+                        let mut push_last_console = push_live_console.clone();
+                        console_open.set(true);
+                        // spawn_forever: this page unmounts on tab switch; the run must outlive it.
+                        spawn_forever(async move {
                             while runner_running() {
-                                runner_progress.set(Some(progress_tracker.snapshot()));
+                                let snap = progress_tracker.snapshot();
+                                if runner_progress.peek().as_ref() != Some(&snap) {
+                                    runner_progress.set(Some(snap));
+                                }
+                                push_live_console();
                                 tokio::time::sleep(Duration::from_millis(75)).await;
                             }
                         });
-                        spawn(async move {
+                        spawn_forever(async move {
                             let report = tokio::task::spawn_blocking(move || {
                                 let rep = run_collection_with_config(
                                     &col,
@@ -733,6 +752,12 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 (rep, jar, ctx)
                             })
                             .await;
+                            if runner_cancel.peek().is_none() {
+                                // Workspace was switched mid-run.
+                                runner_running.set(false);
+                                runner_progress.set(None);
+                                return;
+                            }
                             match report {
                                 Ok((rep, jar, mut ctx)) => {
                                     if persist_vars {
@@ -761,14 +786,11 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                         ctx.vault = vault;
                                         vars.set(ctx);
                                     }
-                                    let mut lines = console_lines();
-                                    for m in &rep.console {
-                                        push_console(&mut lines, ConsoleLine::info(m.clone()));
-                                    }
-                                    console_lines.set(lines);
-                                    console_open.set(true);
+                                    // Lines published after the last poll.
+                                    push_last_console();
                                     status_msg.set(format!(
-                                        "runner: pass={} fail={}",
+                                        "runner: {} — pass={} fail={}",
+                                        rep.stopped.as_deref().unwrap_or("completed"),
                                         rep.passed_count(),
                                         rep.failed_count()
                                     ));
@@ -893,7 +915,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         ctx.environment.clear();
                     }
 
-                    spawn(async move {
+                    spawn_forever(async move {
                         let report = tokio::task::spawn_blocking(move || {
                             run_performance_with_cancel(
                                 &target_col,
@@ -906,7 +928,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         .await;
 
                         perf_running.set(false);
-                        perf_cancel.set(None);
+                        if perf_cancel.take().is_none() {
+                            return; // Workspace was switched mid-run.
+                        }
                         match report {
                             Ok(r) => {
                                 status_msg.set(format!(
@@ -1156,6 +1180,7 @@ pub fn WorkbenchModals(
     let mut pending_batch_move = st.pending_batch_move;
     let mut pending_close_tab = st.pending_close_tab;
     let mut pending_git_switch = st.pending_git_switch;
+    let mut pending_workspace_switch = st.pending_workspace_switch;
     let mut show_trash = st.show_trash;
     let mut show_snippets = st.show_snippets;
     let mut snippet_lang = st.snippet_lang;
@@ -1250,6 +1275,37 @@ pub fn WorkbenchModals(
                                 "Discard & Switch"
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if let Some(switch) = pending_workspace_switch() {
+            ModalShell {
+                title: "Stop run and switch workspace?".to_string(),
+                z_index: 2400,
+                on_close: move |_| pending_workspace_switch.set(None),
+                div { class: "modal-body",
+                    if let Some(run) = st.active_run_label() {
+                        p { "A {run} is still in progress. Switching workspace will stop it and discard its results." }
+                    } else {
+                        p { "The run has finished. Switch workspace now?" }
+                    }
+                }
+                div { class: "modal-actions",
+                    button {
+                        class: "btn btn-ghost",
+                        onclick: move |_| pending_workspace_switch.set(None),
+                        "No, stay here"
+                    }
+                    button {
+                        class: "btn btn-ghost danger",
+                        onclick: move |_| {
+                            let mut st = st;
+                            pending_workspace_switch.set(None);
+                            st.commit_workspace_switch(switch.clone());
+                        },
+                        "Yes, switch"
                     }
                 }
             }

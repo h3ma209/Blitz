@@ -79,7 +79,7 @@ pub fn ConsolePanel(
                 ConsoleLevel::Cloud => "CLOUD",
                 ConsoleLevel::Info => "INFO",
             };
-            format!("[{}] [{tag}] {}", l.at.format("%H:%M:%S"), l.message)
+            format!("[{}] [{tag}] {}", l.at.with_timezone(&chrono::Local).format("%H:%M:%S%.3f"), l.message)
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -225,7 +225,7 @@ pub fn ConsolePanel(
                                     ConsoleLevel::Cloud => "console-cloud",
                                     ConsoleLevel::Info => "console-info",
                                 };
-                                let ts = line.at.format("%H:%M:%S").to_string();
+                                let ts = line.at.with_timezone(&chrono::Local).format("%H:%M:%S%.3f").to_string();
                                 rsx! {
                                     div { key: "{idx}", class: "{cls}",
                                         span { class: "console-ts", "[{ts}] " }
