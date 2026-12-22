@@ -1382,6 +1382,19 @@ pub fn RunnerPanel(
     }
 }
 
+/// "36 runs of 17 request(s) (19 via setNextRequest)." when scripts re-ran requests.
+fn run_summary(results: &[crate::runtime::runner::RunnerItemResult]) -> String {
+    let total = results.len();
+    let planned: HashSet<(usize, Uuid)> = results.iter().map(|r| (r.iteration, r.request_id)).collect();
+    let requests: HashSet<Uuid> = results.iter().map(|r| r.request_id).collect();
+    let reruns = total - planned.len();
+    if reruns == 0 {
+        format!("{total} request(s) run.")
+    } else {
+        format!("{total} runs of {} request(s) ({reruns} via setNextRequest).", requests.len())
+    }
+}
+
 #[component]
 pub fn RunnerResultsView(
     collection_name: String,
@@ -1463,16 +1476,25 @@ pub fn RunnerResultsView(
             } else {
                 div { class: "runner-outcome is-done", role: "status",
                     strong { "✓ Run completed" }
-                    span { "{total} request(s) run." }
+                    span { "{run_summary(&report.results)}" }
                 }
             }
 
             // Standout KPI Cards Grid
             div { class: "runner-kpi-grid",
-                div { class: if failed == 0 { "runner-kpi-card is-good" } else { "runner-kpi-card is-warn" },
-                    span { class: "runner-kpi-label", "Pass Rate" }
-                    span { class: "runner-kpi-val", "{pass_pct:.0}%" }
-                    span { class: "runner-kpi-sub", "{passed} passed · {failed} failed" }
+                div { class: "runner-kpi-card is-rate",
+                    div { class: "runner-rate-head",
+                        span { class: "runner-kpi-label", "Pass Rate" }
+                        span { class: if failed == 0 { "runner-kpi-val is-ok" } else { "runner-kpi-val is-err" }, "{pass_pct:.0}%" }
+                    }
+                    div { class: "runner-rate-bar",
+                        if passed > 0 {
+                            span { class: "runner-rate-seg is-pass", style: "flex-grow: {passed}", "{passed} passed" }
+                        }
+                        if failed > 0 {
+                            span { class: "runner-rate-seg is-fail", style: "flex-grow: {failed}", "{failed} failed" }
+                        }
+                    }
                 }
                 div { class: "runner-kpi-card",
                     span { class: "runner-kpi-label", "Assertions" }
@@ -1838,5 +1860,39 @@ mod tests {
         for bad in ["", "only,header\n", "[]", "[1,2]", r#"{"a":1}"#, r#"[{"a":1"#] {
             assert!(check_data_text(bad).is_err(), "{bad:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    use crate::runtime::runner::RunnerItemResult;
+
+    fn item(request_id: Uuid, iteration: usize) -> RunnerItemResult {
+        RunnerItemResult {
+            request_id,
+            name: String::new(),
+            folder_path: String::new(),
+            method: "GET".into(),
+            url: String::new(),
+            status: Some(200),
+            elapsed_ms: None,
+            passed: true,
+            error: None,
+            test_results: Vec::new(),
+            response_headers: Vec::new(),
+            response_preview: String::new(),
+            iteration,
+        }
+    }
+
+    #[test]
+    fn summary_counts_reruns() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert_eq!(run_summary(&[item(a, 1), item(b, 1), item(a, 2)]), "3 request(s) run.");
+        assert_eq!(
+            run_summary(&[item(a, 1), item(b, 1), item(a, 1), item(a, 1)]),
+            "4 runs of 2 request(s) (2 via setNextRequest)."
+        );
     }
 }
