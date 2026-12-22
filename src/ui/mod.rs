@@ -1,6 +1,7 @@
 //! Requester workbench shell (reports/02 product-docs UX mapping).
 
 mod assertions_editor;
+pub(crate) mod capture_window;
 pub(crate) mod code_editor;
 mod collection_editor;
 pub(crate) mod command_palette;

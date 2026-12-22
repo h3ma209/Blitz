@@ -330,6 +330,16 @@ Supported IDEs and coding agents detected out of the box:
 - **Zed** (`settings.json` context_servers)
 - **Claude Code CLI** (`~/.claude.json`)
 
+#### Result Screenshots:
+`blitz_send_request`, `blitz_execute_http` and `blitz_run_collection` can return PNGs of the result as Blitz shows it, ready to attach to a ticket or test run. Pass `screenshots: "failed"` (or `"all"`) on the call, or set a default for the server:
+
+```bash
+blitz mcp --screenshots failed
+blitz run collection.json --screenshots failed --screenshots-dir ./shots
+```
+
+Capturing needs a desktop session. Screenshots show request bodies and responses, so check them for secrets before sharing.
+
 #### Manual Configuration:
 If you prefer manual setup, add Blitz to your IDE's `mcpServers` configuration:
 

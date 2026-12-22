@@ -86,6 +86,7 @@ fn apply_auto_update_info(
 #[component]
 pub fn Workbench() -> Element {
     let mut st = WorkbenchState::use_new();
+    let capturing = crate::ui::capture_window::job().is_some();
     let mut draft = st.draft;
     let mut response = st.response;
     let mut responses = st.responses;
@@ -410,7 +411,7 @@ pub fn Workbench() -> Element {
         {
             let mut cur_settings = app_settings();
             let mut dirty = cur_settings.ui.migrate_default_layout();
-            if crate::core::should_open_whats_new(
+            if !capturing && crate::core::should_open_whats_new(
                 &cur_settings.last_seen_version,
                 crate::core::CURRENT_VERSION,
             ) {
@@ -438,6 +439,43 @@ pub fn Workbench() -> Element {
             splash_leaving.set(true);
             tokio::time::sleep(Duration::from_millis(320)).await;
             splash_visible.set(false);
+            if let Some(job) = crate::ui::capture_window::job() {
+                // Screenshot window: show the recorded run on the Runner results
+                // screen once boot has restored tabs; no telemetry or update checks.
+                st.hide_stage_pages();
+                if let Some(col) = &job.collection {
+                    if !st.collections.peek().iter().any(|c| c.id == col.id) {
+                        st.collections.write().push(col.clone());
+                    }
+                }
+                if job.collection_id.is_some() {
+                    st.active_collection_id.set(job.collection_id);
+                }
+                if let Some(shot) = &job.request {
+                    let d = shot.draft.clone();
+                    let view = std::sync::Arc::new(shot.response.clone());
+                    let mut tabs = st.open_tabs.peek().clone();
+                    tabs.retain(|t| t.id != d.id);
+                    tabs.push(d.clone());
+                    st.open_tabs.set(tabs);
+                    st.draft.set(d.clone());
+                    st.active_request_id.set(Some(d.id));
+                    st.responses.write().insert(d.id, view.clone());
+                    st.response.set(Some(view));
+                } else {
+                    let env = job.setup.environment.as_ref();
+                    if let Some(env) = env {
+                        if !st.environments.peek().iter().any(|e| e.id == env.id) {
+                            st.environments.write().push(env.clone());
+                        }
+                    }
+                    st.active_env_id.set(env.map(|e| e.id));
+                    st.runner_report.set(Some(job.report()));
+                    st.runner_tab_open.set(true);
+                    st.show_runner.set(true);
+                }
+                return;
+            }
 
             let tel_boot = st.app_settings.peek().telemetry_enabled;
             tokio::task::spawn_blocking(move || {

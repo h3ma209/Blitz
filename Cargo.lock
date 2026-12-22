@@ -475,9 +475,11 @@ name = "blitz"
 version = "0.2.48"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "boa_engine",
  "brotli 7.0.0",
  "bytes",
+ "cairo-rs",
  "chrono",
  "dioxus",
  "dirs",
@@ -492,6 +494,10 @@ dependencies = [
  "keyring",
  "lucide-dioxus",
  "md-5",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "prost",
  "prost-types",
  "regex",
@@ -511,6 +517,9 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

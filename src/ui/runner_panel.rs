@@ -339,18 +339,20 @@ pub fn RunnerPanel(
     report: Option<RunnerReport>,
     on_event: EventHandler<RunnerEvent>,
 ) -> Element {
+    // In the screenshot window the left column shows how the recorded run was set up.
+    let recorded = crate::ui::capture_window::job().map(|j| &j.setup);
     let mut sel_col = use_signal(|| selected_id.or_else(|| collections.first().map(|c| c.id)));
     let mut sel_env = use_signal(|| active_env_id);
     // Selected folder paths; empty = all folders. A path covers its whole subtree.
-    let mut folder_scope = use_signal(Vec::<String>::new);
+    let mut folder_scope = use_signal(|| recorded.and_then(|r| r.folder.clone()).into_iter().collect::<Vec<String>>());
     let mut collapsed_folders = use_signal(HashSet::<String>::new);
     let mut excluded_ids = use_signal(HashSet::<Uuid>::new);
     let mut custom_order = use_signal(Vec::<Uuid>::new);
     let mut dragging_id = use_signal(|| None::<Uuid>);
     let mut drop_target_id = use_signal(|| None::<Uuid>);
     let mut queue_search = use_signal(String::new);
-    let mut iterations = use_signal(|| 1usize);
-    let mut delay_ms = use_signal(|| 0u64);
+    let mut iterations = use_signal(|| recorded.map_or(1, |r| r.iterations));
+    let mut delay_ms = use_signal(|| recorded.map_or(0, |r| r.delay_ms));
     let mut data_file = use_signal(String::new);
     let mut data_editor_open = use_signal(|| false);
     let mut data_draft = use_signal(String::new);
@@ -359,7 +361,8 @@ pub fn RunnerPanel(
     let mut data_draft_dirty = use_signal(|| false);
     let mut data_open_error = use_signal(|| None::<String>);
     let mut stop_on_error = use_signal(|| false);
-    let mut persist_vars = use_signal(|| true);
+    // Headless runs do not write variables back.
+    let mut persist_vars = use_signal(|| recorded.is_none());
     let mut right_tab = use_signal(|| usize::from(running)); // 0 = Sequence, 1 = Results
     let mut queue_scroll_row = use_signal(|| 0usize);
     let mut split_drag = use_signal(|| None::<(f64, f64)>); // (start x, start width)
@@ -1780,6 +1783,12 @@ pub fn RunnerResultsView(
                                                     }
                                                 }
                                             }
+                                            if !r.request_body.is_empty() {
+                                                details { class: "runner-preview-details",
+                                                    summary { "Request Body" }
+                                                    pre { class: "runner-preview-body", "{r.request_body}" }
+                                                }
+                                            }
                                             if !r.response_headers.is_empty() {
                                                 details { class: "runner-preview-details",
                                                     summary { "Response Headers ({r.response_headers.len()})" }
@@ -1890,6 +1899,7 @@ mod summary_tests {
             error: None,
             test_results: Vec::new(),
             response_headers: Vec::new(),
+            request_body: String::new(),
             response_preview: String::new(),
             iteration,
         }

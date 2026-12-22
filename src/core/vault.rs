@@ -47,6 +47,9 @@ impl VaultStore {
     }
 
     pub fn save(&self, root: &Path) -> Result<(), VaultError> {
+        if crate::storage::json_store::is_read_only() {
+            return Ok(());
+        }
         fs::create_dir_all(root)?;
         let path = Self::path_under(root);
         let tmp_path = root.join(format!("vault.json.tmp.{}", uuid::Uuid::new_v4()));

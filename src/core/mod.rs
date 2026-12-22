@@ -37,6 +37,7 @@ pub mod pkcs12_util;
 pub mod protocols;
 pub mod request;
 pub mod response_diff;
+pub mod run_capture;
 pub mod sandbox;
 pub mod scripts;
 pub mod settings;
