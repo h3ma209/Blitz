@@ -150,6 +150,35 @@ pub struct RunnerProgress {
     pub current_label: Mutex<String>,
     /// Newest first, at most `LIVE_RESULTS_CAP`.
     pub recent: Mutex<VecDeque<RunnerLiveItem>>,
+    /// Console lines not yet taken by the UI, so the log fills while the run goes on.
+    pub console: Mutex<Vec<ConsoleLine>>,
+}
+
+impl RunnerProgress {
+    /// Take the console lines published since the last call.
+    pub fn take_console(&self) -> Vec<ConsoleLine> {
+        self.console.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default()
+    }
+}
+
+/// Publish report lines added since `sent` to the live console.
+fn publish_console(progress: Option<&Arc<RunnerProgress>>, report: &RunnerReport, sent: &mut usize) {
+    if let Some(Ok(mut out)) = progress.map(|p| p.console.lock()) {
+        out.extend_from_slice(&report.console[*sent..]);
+    }
+    *sent = report.console.len();
+}
+
+/// Sleep `ms`, waking early when the run is cancelled.
+fn delay_unless_cancelled(ms: u64, cancel: Option<&Arc<AtomicBool>>) {
+    let end = std::time::Instant::now() + Duration::from_millis(ms);
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return;
+        }
+        thread::sleep(left.min(Duration::from_millis(50)));
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -311,12 +340,14 @@ pub fn load_data_rows(path: &str) -> Result<Vec<HashMap<String, String>>, String
     parse_data_rows(&fs::read_to_string(path).map_err(|e| e.to_string())?)
 }
 
-/// Split one CSV line, honoring `"quoted, values"` and `""` escapes (no multi-line fields).
-fn split_csv_line(line: &str) -> Vec<String> {
-    let mut cells = Vec::new();
+/// Split CSV text into records, honoring `"quoted, values"`, `""` escapes and line
+/// breaks inside quotes. Blank lines are skipped.
+fn csv_records(text: &str) -> Vec<Vec<String>> {
+    let mut records = Vec::new();
+    let mut record = Vec::new();
     let mut cell = String::new();
     let mut quoted = false;
-    let mut chars = line.chars().peekable();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '"' if quoted && chars.peek() == Some(&'"') => {
@@ -324,12 +355,23 @@ fn split_csv_line(line: &str) -> Vec<String> {
                 cell.push('"');
             }
             '"' => quoted = !quoted,
-            ',' if !quoted => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            ',' if !quoted => record.push(std::mem::take(&mut cell).trim().to_string()),
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
+                record.push(std::mem::take(&mut cell).trim().to_string());
+                let row = std::mem::take(&mut record);
+                if row.iter().any(|c| !c.is_empty()) {
+                    records.push(row);
+                }
+            }
             _ => cell.push(c),
         }
     }
-    cells.push(cell.trim().to_string());
-    cells
+    record.push(cell.trim().to_string());
+    if record.iter().any(|c| !c.is_empty()) {
+        records.push(record);
+    }
+    records
 }
 
 /// Parse iteration rows from CSV (header row) or a JSON array of objects.
@@ -360,11 +402,10 @@ pub fn parse_data_rows(text: &str) -> Result<Vec<HashMap<String, String>>, Strin
         return Ok(rows);
     }
     // CSV
-    let mut lines = trimmed.lines().filter(|l| !l.trim().is_empty());
-    let header = split_csv_line(lines.next().ok_or_else(|| "CSV empty".to_string())?);
+    let mut records = csv_records(trimmed).into_iter();
+    let header = records.next().ok_or_else(|| "CSV empty".to_string())?;
     let mut rows = Vec::new();
-    for line in lines {
-        let cols = split_csv_line(line);
+    for cols in records {
         let mut map = HashMap::new();
         for (i, h) in header.iter().enumerate() {
             map.insert(h.clone(), cols.get(i).cloned().unwrap_or_default());
@@ -446,6 +487,7 @@ pub fn run_collection_with_config(
     let col_auth: AuthConfig = col.auth.clone();
     let mut aborted = false;
 
+    let mut console_sent = 0;
     let is_cancelled = || {
         config
             .cancel
@@ -759,6 +801,7 @@ pub fn run_collection_with_config(
                 }
             }
 
+            publish_console(config.progress.as_ref(), &report, &mut console_sent);
             if let Some(p) = &config.progress {
                 let seq = p.completed.fetch_add(1, Ordering::Relaxed) + 1;
                 if let (Some(r), Ok(mut recent)) = (report.results.last(), p.recent.lock()) {
@@ -796,19 +839,17 @@ pub fn run_collection_with_config(
             }
             if let Some(nr) = hints.next_request {
                 next_override = Some(nr);
-                if config.delay_ms > 0 {
-                    thread::sleep(Duration::from_millis(config.delay_ms));
-                }
+                delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
                 continue;
             }
 
             i += 1;
-            if config.delay_ms > 0 && i < scoped_requests.len() {
-                thread::sleep(Duration::from_millis(config.delay_ms));
+            if i < scoped_requests.len() {
+                delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
             }
         }
-        if !aborted && config.delay_ms > 0 && iter + 1 < iterations {
-            thread::sleep(Duration::from_millis(config.delay_ms));
+        if !aborted && iter + 1 < iterations {
+            delay_unless_cancelled(config.delay_ms, config.cancel.as_ref());
         }
     }
 
@@ -818,6 +859,7 @@ pub fn run_collection_with_config(
         report.passed_count(),
         report.failed_count()
     )));
+    publish_console(config.progress.as_ref(), &report, &mut console_sent);
     report
 }
 
@@ -1007,6 +1049,59 @@ mod tests {
         assert_eq!(rows[0]["city"], "Hue");
         assert_eq!(rows[1]["city"], "the \"big\" one");
         assert_eq!(rows[2]["city"], "");
+
+        let rows = parse_data_rows("note,id\r\n\"line one\r\nline two\",1\r\n\r\nplain,2\r\n").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["note"], "line one\r\nline two");
+        assert_eq!(rows[0]["id"], "1");
+        assert_eq!(rows[1]["note"], "plain");
+    }
+
+    #[test]
+    fn stop_cuts_delay_short_and_console_streams_live() {
+        let mut col = Collection::new("Delay");
+        for n in ["A", "B"] {
+            col.add_request(RequestDraft {
+                name: n.into(),
+                url: "http://127.0.0.1:1/nope".into(),
+                ..Default::default()
+            });
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(RunnerProgress::default());
+        let (flag, live) = (cancel.clone(), progress.clone());
+        let watcher = thread::spawn(move || {
+            // The first result is published before the 10 s delay starts.
+            while live.completed.load(Ordering::Relaxed) == 0 {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let early = live.take_console();
+            flag.store(true, Ordering::SeqCst);
+            early
+        });
+        let started = std::time::Instant::now();
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &RunnerConfig {
+                delay_ms: 10_000,
+                cancel: Some(cancel),
+                progress: Some(progress.clone()),
+                ..Default::default()
+            },
+        );
+        let early = watcher.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        assert_eq!(rep.results.len(), 1);
+        assert_eq!(rep.stopped.as_deref(), Some("Cancelled by user"));
+        assert!(early.iter().any(|l| l.message.contains("→ GET A")), "{early:?}");
+        let mut streamed = early;
+        streamed.extend(progress.take_console());
+        let all: Vec<_> = rep.console.iter().map(|l| &l.message).collect();
+        assert_eq!(streamed.iter().map(|l| &l.message).collect::<Vec<_>>(), all);
     }
 
     #[test]

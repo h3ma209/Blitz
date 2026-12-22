@@ -700,7 +700,12 @@ pub fn RunnerPanel(
                                                 .add_filter("Data Files", &["csv", "json"])
                                                 .pick_file()
                                             {
-                                                data_file.set(path.to_string_lossy().into_owned());
+                                                let path = path.to_string_lossy().into_owned();
+                                                // One iteration per row, otherwise only the first row would run.
+                                                if let Ok(rows) = load_data_rows(&path) {
+                                                    iterations.set(rows.len().clamp(1, 500));
+                                                }
+                                                data_file.set(path);
                                             }
                                         });
                                     },

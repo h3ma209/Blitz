@@ -715,6 +715,19 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             progress: Some(progress_tracker.clone()),
                         };
                         let mut st = st;
+                        let console_feed = progress_tracker.clone();
+                        let mut push_live_console = move || {
+                            let fresh = console_feed.take_console();
+                            if !fresh.is_empty() {
+                                let mut lines = console_lines();
+                                for line in fresh {
+                                    push_console(&mut lines, line);
+                                }
+                                console_lines.set(lines);
+                            }
+                        };
+                        let mut push_last_console = push_live_console.clone();
+                        console_open.set(true);
                         // spawn_forever: this page unmounts on tab switch; the run must outlive it.
                         spawn_forever(async move {
                             while runner_running() {
@@ -722,6 +735,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 if runner_progress.peek().as_ref() != Some(&snap) {
                                     runner_progress.set(Some(snap));
                                 }
+                                push_live_console();
                                 tokio::time::sleep(Duration::from_millis(75)).await;
                             }
                         });
@@ -772,12 +786,8 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                         ctx.vault = vault;
                                         vars.set(ctx);
                                     }
-                                    let mut lines = console_lines();
-                                    for m in &rep.console {
-                                        push_console(&mut lines, m.clone());
-                                    }
-                                    console_lines.set(lines);
-                                    console_open.set(true);
+                                    // Lines published after the last poll.
+                                    push_last_console();
                                     status_msg.set(format!(
                                         "runner: {} — pass={} fail={}",
                                         rep.stopped.as_deref().unwrap_or("completed"),
