@@ -764,6 +764,9 @@ impl WorkbenchState {
                 flag.store(true, Ordering::SeqCst);
             }
         }
+        self.runner_running.set(false);
+        self.runner_progress.set(None);
+        self.perf_running.set(false);
     }
 
     /// Completely wipe all collections, open tabs, active draft, responses, environments,

@@ -704,6 +704,8 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         let col_id = col.id;
                         let mut jar = cookies();
                         let settings = app_settings();
+                        let poll_flag = cancel_flag.clone();
+                        let run_flag = cancel_flag.clone();
                         let cfg = RunnerConfig {
                             iterations,
                             delay_ms,
@@ -731,7 +733,12 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         console_open.set(true);
                         // spawn_forever: this page unmounts on tab switch; the run must outlive it.
                         spawn_forever(async move {
-                            while runner_running() {
+                            while runner_running()
+                                && runner_cancel
+                                    .peek()
+                                    .as_ref()
+                                    .is_some_and(|c| Arc::ptr_eq(c, &poll_flag))
+                            {
                                 let snap = progress_tracker.snapshot();
                                 if runner_progress.peek().as_ref() != Some(&snap) {
                                     runner_progress.set(Some(snap));
@@ -753,10 +760,12 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 (rep, jar, ctx)
                             })
                             .await;
-                            if runner_cancel.peek().is_none() {
-                                // Workspace was switched mid-run.
-                                runner_running.set(false);
-                                runner_progress.set(None);
+                            if !runner_cancel
+                                .peek()
+                                .as_ref()
+                                .is_some_and(|c| Arc::ptr_eq(c, &run_flag))
+                            {
+                                // Workspace was switched mid-run (or superseded by a new run).
                                 return;
                             }
                             match report {
@@ -916,6 +925,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         ctx.environment.clear();
                     }
 
+                    let run_flag = cancel_flag.clone();
                     spawn_forever(async move {
                         let report = tokio::task::spawn_blocking(move || {
                             run_performance_with_cancel(
@@ -928,10 +938,15 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         })
                         .await;
 
-                        perf_running.set(false);
-                        if perf_cancel.take().is_none() {
-                            return; // Workspace was switched mid-run.
+                        if !perf_cancel
+                            .peek()
+                            .as_ref()
+                            .is_some_and(|c| Arc::ptr_eq(c, &run_flag))
+                        {
+                            return; // Workspace was switched mid-run (or superseded by a new run).
                         }
+                        perf_running.set(false);
+                        perf_cancel.set(None);
                         match report {
                             Ok(r) => {
                                 status_msg.set(format!(

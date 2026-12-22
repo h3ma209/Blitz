@@ -347,6 +347,17 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
     let mut record = Vec::new();
     let mut cell = String::new();
     let mut quoted = false;
+    let mut was_quoted = false;
+    let finish_cell = |cell: &mut String, was_quoted: &mut bool| {
+        let raw = std::mem::take(cell);
+        let out = if *was_quoted {
+            raw
+        } else {
+            raw.trim().to_string()
+        };
+        *was_quoted = false;
+        out
+    };
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -354,11 +365,14 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
                 chars.next();
                 cell.push('"');
             }
-            '"' => quoted = !quoted,
-            ',' if !quoted => record.push(std::mem::take(&mut cell).trim().to_string()),
+            '"' => {
+                quoted = !quoted;
+                was_quoted = true;
+            }
+            ',' if !quoted => record.push(finish_cell(&mut cell, &mut was_quoted)),
             '\r' if !quoted => {}
             '\n' if !quoted => {
-                record.push(std::mem::take(&mut cell).trim().to_string());
+                record.push(finish_cell(&mut cell, &mut was_quoted));
                 let row = std::mem::take(&mut record);
                 if row.iter().any(|c| !c.is_empty()) {
                     records.push(row);
@@ -367,7 +381,7 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
             _ => cell.push(c),
         }
     }
-    record.push(cell.trim().to_string());
+    record.push(finish_cell(&mut cell, &mut was_quoted));
     if record.iter().any(|c| !c.is_empty()) {
         records.push(record);
     }
@@ -1050,11 +1064,12 @@ mod tests {
         assert_eq!(rows[1]["city"], "the \"big\" one");
         assert_eq!(rows[2]["city"], "");
 
-        let rows = parse_data_rows("note,id\r\n\"line one\r\nline two\",1\r\n\r\nplain,2\r\n").unwrap();
-        assert_eq!(rows.len(), 2);
+        let rows = parse_data_rows("note,id\r\n\"line one\r\nline two\",1\r\n\r\nplain,2\r\n\" pad \",3\r\n").unwrap();
+        assert_eq!(rows.len(), 3);
         assert_eq!(rows[0]["note"], "line one\r\nline two");
         assert_eq!(rows[0]["id"], "1");
         assert_eq!(rows[1]["note"], "plain");
+        assert_eq!(rows[2]["note"], " pad ");
     }
 
     #[test]
