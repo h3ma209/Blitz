@@ -4890,7 +4890,6 @@ fn execute_mcp_tool_with_store(
                 col.name = name_override.to_string();
             }
             let col_name = col.name.clone();
-            let col_id = col.id.to_string();
             let req_count = count_requests_in_items(&col.items);
             let mut snapshot = snapshot;
             let stats = crate::core::upsert_collection(&mut snapshot.collections, col);
@@ -4899,7 +4898,7 @@ fn execute_mcp_tool_with_store(
             let out = json!({
                 "status": "ok",
                 "format": detected_format,
-                "collection_id": col_id,
+                "collection_id": stats.collection_id.to_string(),
                 "collection": col_name,
                 "created_new": stats.created_new,
                 "added_requests": stats.added_requests,
