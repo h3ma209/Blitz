@@ -405,9 +405,11 @@ pub fn Workbench() -> Element {
             console_h.set(app_settings().ui.console_height_px as f64);
         }
             let splash_hold = app_settings().ui.clamped().splash_min_ms as u64;
-        // Open "What's New" stage tab once per updated app version.
+        // One-time migration: switch upgraded users to side-by-side (`Row`) default once,
+        // and open "What's New" stage tab once per updated app version.
         {
             let mut cur_settings = app_settings();
+            let mut dirty = cur_settings.ui.migrate_default_layout();
             if crate::core::should_open_whats_new(
                 &cur_settings.last_seen_version,
                 crate::core::CURRENT_VERSION,
@@ -419,6 +421,10 @@ pub fn Workbench() -> Element {
                 st_wn.whats_new_tab_open.set(true);
                 st_wn.show_whats_new.set(true);
                 cur_settings.last_seen_version = crate::core::CURRENT_VERSION.to_string();
+                dirty = true;
+            }
+            if dirty {
+                let mut st_wn = st;
                 let mut app_settings_sig = app_settings;
                 app_settings_sig.set(cur_settings);
                 st_wn.persist_now();

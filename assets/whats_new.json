@@ -1,5 +1,34 @@
 [
   {
+    "version": "0.2.48",
+    "date": "2026-12-22",
+    "headline": "Side-by-Side Default Layout, Runner Summary Bar & Safe Collection Re-Import",
+    "summary": "Side-by-side layout is now the default for new and upgrading users (with a one-time migration that respects future changes), Collection Runner shows clearer setNextRequest re-run counts with a segmented pass/fail bar, and re-importing collections no longer overwrites requests sharing a URL.",
+    "sections": [
+      {
+        "title": "Layout",
+        "items": [
+          "Side-by-side (col split) is now the default workbench layout for new installs and once for upgrading users",
+          "One-time migration flag (layout_default_migrated) ensures switching back to Top/Bottom is preserved across all future updates"
+        ]
+      },
+      {
+        "title": "Collection Runner (#18)",
+        "items": [
+          "Run summary now distinguishes setNextRequest re-runs from multi-iteration runs (e.g. \"36 runs of 17 request(s) (19 via setNextRequest).\")",
+          "Replaced solid red Pass Rate card with a toned-down segmented green/red pass/fail bar showing counts inside each segment"
+        ]
+      },
+      {
+        "title": "Import & MCP (#19)",
+        "items": [
+          "Prevented requests sharing a method + URL from merging on re-import; each existing request merges at most once per pass while preserving true rename updates",
+          "Fixed blitz_import_collection MCP tool to return the real merged collection_id instead of the parsed file's temporary ID"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.47",
     "date": "2026-12-22",
     "headline": "Side-by-Side Split Layout, JSON Schema Assertions & History Replay",

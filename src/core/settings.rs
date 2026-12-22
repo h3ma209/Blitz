@@ -326,10 +326,10 @@ pub enum AccentIntensity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkbenchLayout {
-    /// Top/bottom split (default).
-    #[default]
+    /// Top/bottom split (stacked rows).
     Column,
-    /// Side-by-side split.
+    /// Side-by-side split (columns — default).
+    #[default]
     Row,
 }
 
@@ -603,6 +603,10 @@ pub struct UiSettings {
     /// Request / response pane orientation (row = side-by-side, column = top/bottom).
     #[serde(default)]
     pub layout: WorkbenchLayout,
+    /// One-time migration flag: upgrades pre-0.2.48 users to side-by-side (`Row`) default once,
+    /// then preserves whatever orientation they choose across future updates.
+    #[serde(default)]
+    pub layout_default_migrated: bool,
     /// Base UI font size in px (drives `--fs-base` / type scale).
     #[serde(default = "default_ui_font_size_px")]
     pub ui_font_size_px: u32,
@@ -696,6 +700,7 @@ impl Default for UiSettings {
     fn default() -> Self {
         Self {
             layout: WorkbenchLayout::default(),
+            layout_default_migrated: true,
             ui_font_size_px: default_ui_font_size_px(),
             input_font_size_px: default_input_font_size_px(),
             editor_font_size_px: default_editor_font_size_px(),
@@ -730,6 +735,18 @@ impl Default for UiSettings {
 }
 
 impl UiSettings {
+    /// One-time migration switching upgraded users from the legacy stacked default
+    /// to side-by-side (`WorkbenchLayout::Row`). Returns `true` when modified so the
+    /// caller can persist; subsequent runs/updates leave the user's choice untouched.
+    pub fn migrate_default_layout(&mut self) -> bool {
+        if self.layout_default_migrated {
+            return false;
+        }
+        self.layout = WorkbenchLayout::Row;
+        self.layout_default_migrated = true;
+        true
+    }
+
     pub const FONT_MIN_PX: u32 = 10;
     pub const FONT_MAX_PX: u32 = 22;
     pub const SIDEBAR_MIN_PX: u32 = 180;
@@ -1294,24 +1311,43 @@ mod tests {
 
     #[test]
     fn workbench_layout_toggle_and_serde() {
-        assert_eq!(WorkbenchLayout::default(), WorkbenchLayout::Column);
+        assert_eq!(WorkbenchLayout::default(), WorkbenchLayout::Row);
         assert_eq!(WorkbenchLayout::Column.toggle(), WorkbenchLayout::Row);
         assert_eq!(WorkbenchLayout::Row.toggle(), WorkbenchLayout::Column);
         assert_eq!(WorkbenchLayout::Column.class_token(), "layout-column");
         assert_eq!(WorkbenchLayout::Row.class_token(), "layout-row");
 
         let mut ui = UiSettings::default();
-        assert_eq!(ui.layout, WorkbenchLayout::Column);
-        ui.layout = WorkbenchLayout::Row;
+        assert_eq!(ui.layout, WorkbenchLayout::Row);
+        assert!(ui.layout_default_migrated);
+        ui.layout = WorkbenchLayout::Column;
 
         let json = serde_json::to_string(&ui).unwrap();
         let decoded: UiSettings = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.layout, WorkbenchLayout::Row);
+        assert_eq!(decoded.layout, WorkbenchLayout::Column);
+        assert!(decoded.layout_default_migrated);
 
-        // Omitting layout from JSON falls back to Column via serde default
+        // Omitting layout from JSON falls back to Row (side-by-side) via serde default
         let json_without = r#"{"ui_font_size_px":13}"#;
-        let decoded_default: UiSettings = serde_json::from_str(json_without).unwrap();
-        assert_eq!(decoded_default.layout, WorkbenchLayout::Column);
+        let mut decoded_default: UiSettings = serde_json::from_str(json_without).unwrap();
+        assert_eq!(decoded_default.layout, WorkbenchLayout::Row);
+        assert!(!decoded_default.layout_default_migrated);
+        assert!(decoded_default.migrate_default_layout());
+        assert!(decoded_default.layout_default_migrated);
+
+        // Legacy snapshot explicitly saved as column migrates once to Row, then respects Column
+        let legacy_json = r#"{"layout":"column","ui_font_size_px":13}"#;
+        let mut legacy: UiSettings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.layout, WorkbenchLayout::Column);
+        assert!(!legacy.layout_default_migrated);
+        assert!(legacy.migrate_default_layout());
+        assert_eq!(legacy.layout, WorkbenchLayout::Row);
+        assert!(legacy.layout_default_migrated);
+
+        // User switches back to Column -> future runs/updates keep Column
+        legacy.layout = WorkbenchLayout::Column;
+        assert!(!legacy.migrate_default_layout());
+        assert_eq!(legacy.layout, WorkbenchLayout::Column);
     }
 
     #[test]
