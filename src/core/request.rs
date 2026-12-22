@@ -979,39 +979,63 @@ pub fn build_url_with_params(base_url: &str, params: &[KeyValue]) -> String {
     out
 }
 
-/// Extract the path portion of a URL (excluding scheme, host:port, query string, and fragment).
-pub fn extract_url_path(url: &str) -> &str {
-    let without_query = match url.split_once('?') {
-        Some((b, _)) => b,
-        None => match url.split_once('#') {
-            Some((b, _)) => b,
-            None => url,
-        },
+/// Regex matching path variable tokens like `:subscriberID`, `:key_param`, `:user-id` at segment start.
+/// Matches `:name` after `/` or start-of-path, never matching port digits (`:8080`).
+pub(crate) fn path_param_regex() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r"(?:^|/)(?P<token>:(?P<name>[a-zA-Z_][a-zA-Z0-9_-]*))").unwrap()
+    })
+}
+
+/// Compute `(path_start, path_end)` byte offsets in `url` covering only the URL path portion
+/// (after `scheme://host:port`, before `?query` and `#fragment`).
+pub(crate) fn url_path_byte_range(url: &str) -> (usize, usize) {
+    let end = match (url.find('?'), url.find('#')) {
+        (Some(q), Some(h)) => q.min(h),
+        (Some(q), None) => q,
+        (None, Some(h)) => h,
+        (None, None) => url.len(),
     };
-    if let Some(pos) = without_query.find("://") {
-        let after_scheme = &without_query[pos + 3..];
+    let head = &url[..end];
+    let start = if let Some(pos) = head.find("://") {
+        let after_scheme = &head[pos + 3..];
         if let Some(slash_pos) = after_scheme.find('/') {
-            &after_scheme[slash_pos..]
+            pos + 3 + slash_pos
         } else {
-            ""
+            end
         }
-    } else if let Some(slash_pos) = without_query.find('/') {
-        &without_query[slash_pos..]
+    } else if head.starts_with(':') {
+        0
+    } else if let Some(slash_pos) = head.find('/') {
+        slash_pos
     } else {
-        without_query
-    }
+        end
+    };
+    (start, end)
 }
 
 /// Extract path variable keys from a URL (e.g. `/cabinets/:cabinetID/stats` -> `["cabinetID"]`).
+/// Ignores `{{...}}` template variables, port numbers, query strings, and fragments.
 pub fn extract_path_param_keys(url: &str) -> Vec<String> {
-    let path = extract_url_path(url);
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| {
-        regex::Regex::new(r"/(?P<token>:(?P<name>[a-zA-Z_][a-zA-Z0-9_]*))").unwrap()
-    });
+    let (start, end) = url_path_byte_range(url);
+    if start >= end {
+        return Vec::new();
+    }
+    let path = &url[start..end];
+    let template_spans: Vec<(usize, usize)> = super::variables::iter_var_spans(path)
+        .map(|s| (s.start, s.end))
+        .collect();
+    let re = path_param_regex();
     let mut keys = Vec::new();
     for cap in re.captures_iter(path) {
-        if let Some(m) = cap.name("name") {
+        if let (Some(tok), Some(m)) = (cap.name("token"), cap.name("name")) {
+            let inside_template = template_spans
+                .iter()
+                .any(|(ts, te)| tok.start() >= *ts && tok.start() < *te);
+            if inside_template {
+                continue;
+            }
             let key = m.as_str().to_string();
             if !keys.contains(&key) {
                 keys.push(key);
@@ -1036,26 +1060,54 @@ pub fn sync_path_params(url: &str, existing: &[KeyValue]) -> Vec<KeyValue> {
         .collect()
 }
 
-/// Substitute path parameter values into the URL (e.g. `/cabinets/:cabinetID/stats` -> `/cabinets/123/stats`).
+/// Substitute path parameter values into the URL path portion only, matching exact segment names
+/// (e.g. `/cabinets/:cabinetID/stats` -> `/cabinets/123/stats`).
+/// Never modifies `:id` prefixes of longer names (`:identity`), query strings, or fragments.
 pub fn substitute_path_params(url: &str, path_params: &[KeyValue]) -> String {
     if path_params.is_empty() {
         return url.to_string();
     }
-    let mut result = url.to_string();
-    for p in path_params {
-        if !p.enabled || p.key.trim().is_empty() || p.value.trim().is_empty() {
+    let (start, end) = url_path_byte_range(url);
+    if start >= end {
+        return url.to_string();
+    }
+    let path = &url[start..end];
+    let re = path_param_regex();
+    let template_spans: Vec<(usize, usize)> = super::variables::iter_var_spans(path)
+        .map(|s| (s.start, s.end))
+        .collect();
+
+    let mut out = String::with_capacity(url.len() + 16);
+    out.push_str(&url[..start]);
+    let mut cursor = 0;
+    let mut changed = false;
+    for cap in re.captures_iter(path) {
+        let (Some(tok), Some(name_m)) = (cap.name("token"), cap.name("name")) else {
+            continue;
+        };
+        let inside_template = template_spans
+            .iter()
+            .any(|(ts, te)| tok.start() >= *ts && tok.start() < *te);
+        if inside_template {
             continue;
         }
-        let target = format!("/:{}", p.key.trim());
-        let replacement = format!("/{}", p.value.trim());
-        result = result.replace(&target, &replacement);
-
-        let target_start = format!(":{}", p.key.trim());
-        if result.starts_with(&target_start) {
-            result = format!("{}{}", p.value.trim(), &result[target_start.len()..]);
+        let name = name_m.as_str();
+        if let Some(p) = path_params
+            .iter()
+            .find(|p| p.enabled && p.key.trim() == name && !p.value.trim().is_empty())
+        {
+            out.push_str(&path[cursor..tok.start()]);
+            out.push_str(p.value.trim());
+            cursor = tok.end();
+            changed = true;
         }
     }
-    result
+    if !changed {
+        return url.to_string();
+    }
+    out.push_str(&path[cursor..]);
+    out.push_str(&url[end..]);
+    out
 }
 
 #[cfg(test)]
@@ -1178,5 +1230,55 @@ mod tests {
         ];
         let sub2 = substitute_path_params(url2, &populated2);
         assert_eq!(sub2, "/api/v1/users/42/posts/999?sort=desc");
+    }
+
+    #[test]
+    fn test_path_params_boundaries_and_template_prefix() {
+        // Template variable prefix + :subscriberID
+        let url = "{{endpoint_fttx_portal}}/subscribers/comments/:subscriberID";
+        assert_eq!(extract_path_param_keys(url), vec!["subscriberID"]);
+        assert_eq!(
+            substitute_path_params(url, &[KeyValue::new("subscriberID", "sub-99")]),
+            "{{endpoint_fttx_portal}}/subscribers/comments/sub-99"
+        );
+
+        // Prefix safety: :id must NOT corrupt :identity, and query/fragment must stay untouched
+        let url2 = "https://api.example.com/:id/:identity/:key_param/:user-id?next=/x/:id#sec/:id";
+        assert_eq!(
+            extract_path_param_keys(url2),
+            vec!["id", "identity", "key_param", "user-id"]
+        );
+        let sub = substitute_path_params(
+            url2,
+            &[
+                KeyValue::new("id", "7"),
+                KeyValue::new("identity", "abc"),
+                KeyValue::new("key_param", "k1"),
+                KeyValue::new("user-id", "u2"),
+            ],
+        );
+        assert_eq!(
+            sub,
+            "https://api.example.com/7/abc/k1/u2?next=/x/:id#sec/:id"
+        );
+
+        // Leading :param without slash
+        assert_eq!(extract_path_param_keys(":tenant/items"), vec!["tenant"]);
+        assert_eq!(
+            substitute_path_params(":tenant/items", &[KeyValue::new("tenant", "acme")]),
+            "acme/items"
+        );
+
+        // Disabled or empty path params stay intact
+        let mut disabled = KeyValue::new("id", "42");
+        disabled.enabled = false;
+        assert_eq!(
+            substitute_path_params("/items/:id", &[disabled]),
+            "/items/:id"
+        );
+        assert_eq!(
+            substitute_path_params("/items/:id", &[KeyValue::new("id", "")]),
+            "/items/:id"
+        );
     }
 }

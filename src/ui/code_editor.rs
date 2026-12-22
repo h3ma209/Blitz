@@ -1368,6 +1368,9 @@ async fn read_multiline_hover_var_and_anchor(
         if (!host || !mirror) return null;
         mirror.scrollTop = el.scrollTop || 0;
         mirror.scrollLeft = el.scrollLeft || 0;
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const er = el.getBoundingClientRect();
+        if ({cx} < er.left || {cx} > er.right || {cy} < er.top || {cy} > er.bottom) return null;
         const hr = host.getBoundingClientRect();
         const boundaryEl = el.closest('.modal, .modal-dialog, .workbench-pane, #main') || document.body;
         const boundary = boundaryEl.getBoundingClientRect();
@@ -1375,16 +1378,20 @@ async fn read_multiline_hover_var_and_anchor(
         for (const tok of tokens) {{
             const rects = tok.getClientRects();
             for (const r of rects) {{
-                if ({cx} >= r.left - 2 && {cx} <= r.right + 2 && {cy} >= r.top - 2 && {cy} <= r.bottom + 2) {{
+                const l = Math.max(r.left, er.left);
+                const ri = Math.min(r.right, er.right);
+                const t = Math.max(r.top, er.top);
+                const b = Math.min(r.bottom, er.bottom);
+                if (l <= ri && t <= b && {cx} >= l && {cx} <= ri && {cy} >= t && {cy} <= b) {{
                     const raw = tok.getAttribute('data-var-raw') || '';
                     if (!raw) return null;
-                    const popWidth = 300;
+                    const popWidth = 300 * zoom;
                     const maxGlobalRight = Math.min(window.innerWidth - 12, boundary.right - 12);
-                    const rawLeft = r.left - hr.left;
-                    const maxLeft = Math.max(8, maxGlobalRight - hr.left - popWidth);
-                    const left = Math.max(8, Math.min(rawLeft, maxLeft));
-                    const top = r.bottom - hr.top + 4;
-                    return [raw, left, top];
+                    const rawLeft = l - hr.left;
+                    const maxLeft = Math.max(8 * zoom, maxGlobalRight - hr.left - popWidth);
+                    const left = Math.max(8 * zoom, Math.min(rawLeft, maxLeft));
+                    const top = b - hr.top + 4;
+                    return [raw, left / zoom, top / zoom];
                 }}
             }}
         }}

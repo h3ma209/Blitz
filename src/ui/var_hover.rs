@@ -5,7 +5,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use crate::core::{
-    apply_var_insert, find_var_at, render_var_highlight_html, replace_var_token,
+    apply_var_insert, render_var_highlight_html, replace_var_token,
     var_insert_context, VarHoverInfo, VarResolveScope, VariableContext, VariableSuggestion,
 };
 
@@ -20,7 +20,7 @@ pub(super) const HOVER_DWELL_MS: u64 = 160;
 /// Fast switch dwell when a popover is already visible and pointer moves to another token.
 pub(super) const HOVER_SWITCH_MS: u64 = 50;
 /// Grace window so pointer can travel from token → popover without flicker.
-const DISMISS_GRACE_MS: u64 = 260;
+const DISMISS_GRACE_MS: u64 = 120;
 
 /// Edit applied from the hover popover.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,24 +45,20 @@ pub(super) struct PopoverState {
     pub top: f64,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn try_open_popover(
-    text: &str,
+fn try_open_popover_raw(
+    raw: &str,
     vars: &VariableContext,
-    index: usize,
     left: f64,
     top: f64,
     mut popover: Signal<Option<PopoverState>>,
     mut draft: Signal<String>,
     mut dismiss_gen: Signal<u64>,
 ) {
-    if let Some(span) = find_var_at(text, index) {
-        // Cancel any pending dismiss when (re)opening.
-        dismiss_gen.set(dismiss_gen() + 1);
-        let info = vars.inspect_var(&span.raw);
-        draft.set(info.value.clone());
-        popover.set(Some(PopoverState { info, left, top }));
-    }
+    // Cancel any pending dismiss when (re)opening.
+    dismiss_gen.set(dismiss_gen() + 1);
+    let info = vars.inspect_var(raw);
+    draft.set(info.value.clone());
+    popover.set(Some(PopoverState { info, left, top }));
 }
 
 /// After grace, close unless value input focused or pointer is over the popover.
@@ -109,6 +105,7 @@ pub fn VarHoverInput(
     let hover_seq = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)));
     let hover_active = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let hover_x = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)));
+    let hover_y = use_hook(|| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)));
     let mut var_suggest = use_signal(|| None::<VarSuggestMenu>);
     let mirror_html = render_var_highlight_html(&value, Some(&vars));
     let input_class = format!("{class} var-highlight-input");
@@ -292,29 +289,30 @@ pub fn VarHoverInput(
                 },
                 onmousemove: {
                     let input_id = input_id.clone();
-                    let value = value.clone();
                     let vars = vars.clone();
                     let hover_seq = hover_seq.clone();
                     let hover_active = hover_active.clone();
                     let hover_x = hover_x.clone();
+                    let hover_y = hover_y.clone();
                     move |evt: Event<MouseData>| {
                         use std::sync::atomic::Ordering;
                         // Do not show hover popover while editing or when autocomplete suggestions are active
                         if *editing.peek() || var_suggest.peek().is_some() {
                             return;
                         }
-                        let client_x = evt.client_coordinates().x;
-                        hover_x.store(client_x.to_bits(), Ordering::Relaxed);
+                        let coords = evt.client_coordinates();
+                        hover_x.store(coords.x.to_bits(), Ordering::Relaxed);
+                        hover_y.store(coords.y.to_bits(), Ordering::Relaxed);
                         hover_seq.fetch_add(1, Ordering::Relaxed);
                         if hover_active.swap(true, Ordering::Relaxed) {
                             return;
                         }
                         let input_id = input_id.clone();
-                        let value = value.clone();
                         let vars = vars.clone();
                         let hover_seq = hover_seq.clone();
                         let hover_active = hover_active.clone();
                         let hover_x = hover_x.clone();
+                        let hover_y = hover_y.clone();
                         spawn(async move {
                             loop {
                                 let observed = hover_seq.load(Ordering::Relaxed);
@@ -330,21 +328,18 @@ pub fn VarHoverInput(
                                 return;
                             }
                             let cx = f64::from_bits(hover_x.load(Ordering::Relaxed));
+                            let cy = f64::from_bits(hover_y.load(Ordering::Relaxed));
                             let seq_before = hover_seq.load(Ordering::Relaxed);
-                            match read_hover_index_and_anchor(&input_id, cx).await {
-                                Some((idx, left, top)) => {
+                            match read_hover_var_and_anchor(&input_id, cx, cy).await {
+                                Some((raw, left, top)) => {
                                     if hover_seq.load(Ordering::Relaxed) != seq_before
                                         || var_suggest.peek().is_some()
                                     {
                                         return;
                                     }
-                                    if find_var_at(&value, idx).is_some() {
-                                        try_open_popover(
-                                            &value, &vars, idx, left, top, popover, draft, dismiss_gen,
-                                        );
-                                    } else if popover.peek().is_some() {
-                                        schedule_dismiss(popover, dismiss_gen, editing, over_popover);
-                                    }
+                                    try_open_popover_raw(
+                                        &raw, &vars, left, top, popover, draft, dismiss_gen,
+                                    );
                                 }
                                 None => {
                                     if popover.peek().is_some() {
@@ -480,13 +475,15 @@ pub(super) fn VarHoverPopover(
         }
     };
     rsx! {
-        DismissBackdrop {
-            z_index: 940,
-            on_dismiss: move |_| {
-                dismiss_gen.set(dismiss_gen() + 1);
-                editing.set(false);
-                popover.set(None);
-            },
+        if editing() {
+            DismissBackdrop {
+                z_index: 940,
+                on_dismiss: move |_| {
+                    dismiss_gen.set(dismiss_gen() + 1);
+                    editing.set(false);
+                    popover.set(None);
+                },
+            }
         }
         div {
             class: "var-popover",
@@ -561,7 +558,6 @@ pub(super) fn VarHoverPopover(
                 class: "var-popover-input",
                 r#type: "text",
                 value: "{draft()}",
-                autofocus: true,
                 onfocus: move |_| {
                     editing.set(true);
                     cancel_dismiss(dismiss_gen);
@@ -617,50 +613,63 @@ async fn sync_mirror_scroll(input_id: &str) {
 }
 
 
-async fn read_hover_index_and_anchor(input_id: &str, client_x: f64) -> Option<(usize, f64, f64)> {
+/// Pixel-exact hit detection against rendered `.var-token` spans inside `.var-highlight-mirror`.
+/// Eliminates canvas metric / letter-spacing / border-width drift.
+async fn read_hover_var_and_anchor(
+    input_id: &str,
+    client_x: f64,
+    client_y: f64,
+) -> Option<(String, f64, f64)> {
     let script = format!(
         r#"
         const el = document.getElementById({id});
         if (!el) return null;
-        const style = getComputedStyle(el);
-        const padL = parseFloat(style.paddingLeft) || 0;
-        const rect = el.getBoundingClientRect();
-        const x = {client_x} - rect.left - padL + (el.scrollLeft || 0);
-        const text = el.value || '';
-        if (!text) return null;
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        ctx.font = (style.fontWeight || '400') + ' ' + (style.fontSize || '13px') + ' ' + (style.fontFamily || 'monospace');
-        const totalWidth = ctx.measureText(text).width;
-        if (x < 0 || x > totalWidth) return null;
-        let lo = 0, hi = text.length;
-        while (lo < hi) {{
-            const mid = (lo + hi + 1) >> 1;
-            if (ctx.measureText(text.slice(0, mid)).width <= x) lo = mid;
-            else hi = mid - 1;
-        }}
-        const byteIdx = new TextEncoder().encode(text.slice(0, lo)).length;
         const host = el.closest('.var-hover-host');
-        const hr = host ? host.getBoundingClientRect() : rect;
+        const mirror = host && host.querySelector('.var-highlight-mirror');
+        if (!host || !mirror) return null;
+        mirror.scrollLeft = el.scrollLeft || 0;
+        mirror.scrollTop = el.scrollTop || 0;
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const rect = el.getBoundingClientRect();
+        const cx = {cx};
+        const cy = {cy};
+        if (cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom) return null;
+        const hr = host.getBoundingClientRect();
         const boundaryEl = el.closest('.modal, .modal-dialog, .workbench-pane, #main') || document.body;
         const boundary = boundaryEl.getBoundingClientRect();
-        const popWidth = 300;
-        const maxGlobalRight = Math.min(window.innerWidth - 12, boundary.right - 12);
-        const rawLeft = {client_x} - hr.left - 40;
-        const maxLeft = Math.max(8, maxGlobalRight - hr.left - popWidth);
-        const left = Math.max(8, Math.min(rawLeft, maxLeft));
-        return [byteIdx, left, rect.bottom - hr.top + 4];
+        const tokens = mirror.querySelectorAll('.var-token');
+        for (const tok of tokens) {{
+            const rects = tok.getClientRects();
+            for (const r of rects) {{
+                const l = Math.max(r.left, rect.left);
+                const ri = Math.min(r.right, rect.right);
+                const t = Math.max(r.top, rect.top);
+                const b = Math.min(r.bottom, rect.bottom);
+                if (l <= ri && t <= b && cx >= l && cx <= ri && cy >= t && cy <= b) {{
+                    const raw = tok.getAttribute('data-var-raw') || '';
+                    if (!raw) return null;
+                    const popWidth = 300 * zoom;
+                    const maxGlobalRight = Math.min(window.innerWidth - 12, boundary.right - 12);
+                    const rawLeft = l - hr.left;
+                    const maxLeft = Math.max(8 * zoom, maxGlobalRight - hr.left - popWidth);
+                    const left = Math.max(8 * zoom, Math.min(rawLeft, maxLeft));
+                    return [raw, left / zoom, (rect.bottom - hr.top + 4) / zoom];
+                }}
+            }}
+        }}
+        return null;
         "#,
         id = serde_json::to_string(input_id).unwrap_or_else(|_| "\"\"".into()),
-        client_x = client_x
+        cx = client_x,
+        cy = client_y
     );
     let v = document::eval(&script).await.ok()?;
-    parse_index_anchor(&v)
+    parse_var_anchor(&v)
 }
 
-fn parse_index_anchor(v: &serde_json::Value) -> Option<(usize, f64, f64)> {
+fn parse_var_anchor(v: &serde_json::Value) -> Option<(String, f64, f64)> {
     let arr = v.as_array()?;
-    let idx = arr.first()?.as_u64()? as usize;
+    let raw = arr.first()?.as_str()?.to_string();
     let left = arr
         .get(1)?
         .as_f64()
@@ -669,7 +678,7 @@ fn parse_index_anchor(v: &serde_json::Value) -> Option<(usize, f64, f64)> {
         .get(2)?
         .as_f64()
         .or_else(|| arr.get(2)?.as_u64().map(|n| n as f64))?;
-    Some((idx, left, top))
+    Some((raw, left, top))
 }
 
 #[cfg(test)]

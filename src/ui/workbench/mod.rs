@@ -4063,6 +4063,7 @@ pub fn Workbench() -> Element {
                                                         match scope {
                                                             VarResolveScope::Path => {
                                                                 let mut d = draft();
+                                                                d.path_params = crate::core::sync_path_params(&d.url, &d.path_params);
                                                                 if let Some(p) = d.path_params.iter_mut().find(|p| p.key == name) {
                                                                     p.value = value.clone();
                                                                 } else {

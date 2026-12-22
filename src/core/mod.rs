@@ -116,7 +116,7 @@ pub use protocols::{
     WsSessionEvent,
 };
 pub use request::{
-    build_url_with_params, extract_path_param_keys, extract_url_path, extract_url_query_params,
+    build_url_with_params, extract_path_param_keys, extract_url_query_params,
     substitute_path_params, sync_path_params, AuthConfig, AuthExtra, AuthType, BodyMode,
     FormDataField, HttpMethod, KeyValue, OAuth2Config, OAuth2Grant, RequestDraft, RequestProtocol,
     compact_response_for_disk, ResponseView, SavedExample, TestResult, TimingBreakdown,
@@ -149,13 +149,13 @@ pub use settings::{
 pub use vscode_theme::{parse_vscode_theme_file, parse_vscode_theme_str, CustomTheme};
 pub use variables::{
     apply_collection_map, apply_collection_var_edit, apply_env_var_edit, apply_environment_map,
-    apply_var_insert, find_var_at, iter_var_spans, replace_var_token,
+    apply_var_insert, iter_var_spans, replace_var_token,
     render_var_highlight_html, snap_to_char_boundary,
     var_insert_context, VarHoverInfo, VarResolveScope, VarSpan, VariableContext, VariableScope,
     VariableSuggestion,
 };
 #[cfg(test)]
-pub use variables::utf16_offset_to_byte_offset;
+pub use variables::{find_var_at, utf16_offset_to_byte_offset};
 pub use vault::{resolve_vault_key, VaultStore, VAULT_ACCOUNT_ID};
 pub use updater::{
     check_for_updates, current_app_bundle, download_and_verify_update_with_progress,

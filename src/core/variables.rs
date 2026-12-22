@@ -122,28 +122,30 @@ pub fn iter_var_spans(text: &str) -> impl Iterator<Item = VarSpan> + '_ {
     })
 }
 
-/// All variable spans in `text`, including `{{…}}` and path variables `/:paramName`.
+/// All variable spans in `text`, including `{{…}}` and URL path variables `:paramName`.
+/// Path variable spans carry a leading `:` in `raw` (e.g. `:subscriberID`) so they never
+/// collide with or shadow `{{subscriberID}}` template variables.
 pub fn iter_all_var_spans(text: &str) -> Vec<VarSpan> {
     let mut spans: Vec<VarSpan> = iter_var_spans(text).collect();
 
-    let path_end = text.find('?').unwrap_or(text.len());
-    let path_text = &text[..path_end];
-
-    static PATH_VAR_RE: OnceLock<Regex> = OnceLock::new();
-    let re = PATH_VAR_RE.get_or_init(|| {
-        Regex::new(r"/(?P<token>:(?P<name>[a-zA-Z_][a-zA-Z0-9_]*))").unwrap()
-    });
-
-    for cap in re.captures_iter(path_text) {
-        if let (Some(token_m), Some(name_m)) = (cap.name("token"), cap.name("name")) {
-            let start = token_m.start();
-            let end = token_m.end();
-            if !spans.iter().any(|s| (start >= s.start && start < s.end) || (end > s.start && end <= s.end)) {
-                spans.push(VarSpan {
-                    start,
-                    end,
-                    raw: name_m.as_str().to_string(),
-                });
+    let (path_start, path_end) = super::request::url_path_byte_range(text);
+    if path_start < path_end {
+        let path_text = &text[path_start..path_end];
+        let re = super::request::path_param_regex();
+        for cap in re.captures_iter(path_text) {
+            if let (Some(token_m), Some(name_m)) = (cap.name("token"), cap.name("name")) {
+                let start = path_start + token_m.start();
+                let end = path_start + token_m.end();
+                if !spans
+                    .iter()
+                    .any(|s| (start >= s.start && start < s.end) || (end > s.start && end <= s.end))
+                {
+                    spans.push(VarSpan {
+                        start,
+                        end,
+                        raw: format!(":{}", name_m.as_str()),
+                    });
+                }
             }
         }
     }
@@ -154,6 +156,7 @@ pub fn iter_all_var_spans(text: &str) -> Vec<VarSpan> {
 
 /// Find `{{name}}`, `{{vault:key}}`, or `:pathVar` span containing byte `index`.
 /// Index may equal `end` (caret after closing `}}` or param name).
+#[cfg(test)]
 pub fn find_var_at(text: &str, index: usize) -> Option<VarSpan> {
     let index = snap_to_char_boundary(text, index);
     iter_all_var_spans(text).into_iter().find(|span| index >= span.start && index <= span.end)
@@ -419,12 +422,11 @@ impl VariableContext {
         ctx
     }
 
-    /// Resolve `{{name}}` with precedence: path > local > environment > collection > global.
+    /// Resolve `{{name}}` with precedence: local > environment > collection > global.
     /// Prefers non-empty values so empty placeholder keys imported in an environment do not
     /// shadow populated values in collection or global scopes.
     pub fn get(&self, name: &str) -> Option<&str> {
         let scopes = [
-            &self.path,
             &self.local,
             &self.environment,
             &self.collection,
@@ -457,21 +459,13 @@ impl VariableContext {
     /// Inspect `{{…}}` or `:param` inner raw for hover UI (value + owning scope).
     pub fn inspect_var(&self, raw: &str) -> VarHoverInfo {
         let raw = raw.trim();
-        let stripped_name = raw.strip_prefix(':').unwrap_or(raw);
-        if let Some(val) = self.path.get(stripped_name) {
+        if let Some(name) = raw.strip_prefix(':') {
+            let value = self.path.get(name).cloned().unwrap_or_default();
             return VarHoverInfo {
-                name: stripped_name.to_string(),
+                name: name.to_string(),
                 raw: raw.to_string(),
                 scope: VarResolveScope::Path,
-                value: val.clone(),
-            };
-        }
-        if raw.starts_with(':') {
-            return VarHoverInfo {
-                name: stripped_name.to_string(),
-                raw: raw.to_string(),
-                scope: VarResolveScope::Path,
-                value: String::new(),
+                value,
             };
         }
         if raw.starts_with('$') {
@@ -920,6 +914,36 @@ mod tests {
         assert_eq!(v.scope, VarResolveScope::Vault);
         assert_eq!(v.name, "tok");
         assert_eq!(v.value, "secret");
+    }
+
+    #[test]
+    fn path_var_spans_and_inspect_do_not_shadow_template_vars() {
+        let mut ctx = VariableContext::default();
+        ctx.environment
+            .insert("subscriberID".into(), "env-sub".into());
+        ctx.path
+            .insert("subscriberID".into(), "path-sub-123".into());
+
+        // Path span uses leading `:` so inspect_var distinguishes `:subscriberID` from `{{subscriberID}}`
+        let url = "{{endpoint_fttx_portal}}/subscribers/comments/:subscriberID?x=:ignored#h/:also_ignored";
+        let spans = iter_all_var_spans(url);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].raw, "endpoint_fttx_portal");
+        assert_eq!(spans[1].raw, ":subscriberID");
+
+        let p_info = ctx.inspect_var(":subscriberID");
+        assert_eq!(p_info.scope, VarResolveScope::Path);
+        assert_eq!(p_info.name, "subscriberID");
+        assert_eq!(p_info.value, "path-sub-123");
+
+        let e_info = ctx.inspect_var("subscriberID");
+        assert_eq!(e_info.scope, VarResolveScope::Environment);
+        assert_eq!(e_info.value, "env-sub");
+        assert_eq!(ctx.get("subscriberID"), Some("env-sub"));
+
+        // Highlight HTML tags `:subscriberID` with path-var-token and data-var-raw=":subscriberID"
+        let html = render_var_highlight_html(url, Some(&ctx));
+        assert!(html.contains("class=\"var-token path-var-token\" data-var-raw=\":subscriberID\""));
     }
 
     #[test]

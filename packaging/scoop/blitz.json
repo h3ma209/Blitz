@@ -1,13 +1,13 @@
 {
-  "version": "0.2.43",
+  "version": "0.2.46",
   "description": "AI-native local-first API client with built-in MCP server (Postman alternative)",
   "homepage": "https://h3ma209.github.io/Blitz/",
   "license": "MIT",
   "notes": "Submit to scoop bucket or use: scoop install path/to/blitz.json",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/h3ma209/Blitz/releases/download/v0.2.43/blitz-windows-x86_64.zip",
-      "hash": "42c530fd82c7d523a5cf25caf7369e7e557c20276bf09d79759bc06f037bee5f"
+      "url": "https://github.com/h3ma209/Blitz/releases/download/v0.2.46/blitz-windows-x86_64.zip",
+      "hash": "6a8e5269d59763f51a3186cc068179e77774856fe9dc3b2718f6ac612f641432"
     }
   },
   "bin": "blitz.exe",

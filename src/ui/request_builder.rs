@@ -65,8 +65,9 @@ pub fn RequestBuilder(
     let proto_class = protocol_class(draft.protocol);
     let method_class = method_class_name(draft.method);
 
+    let synced_path_params = crate::core::sync_path_params(&draft.url, &draft.path_params);
     let params_n = draft.params.iter().filter(|kv| kv.enabled && !kv.key.trim().is_empty()).count()
-        + draft.path_params.iter().filter(|kv| kv.enabled && !kv.key.trim().is_empty()).count();
+        + synced_path_params.iter().filter(|kv| kv.enabled && !kv.key.trim().is_empty()).count();
     let headers_n = draft.headers.iter().filter(|kv| kv.enabled && !kv.key.trim().is_empty()).count();
     let tests_n = draft.assertions.iter().filter(|a| a.enabled).count();
     let has_body = draft.body_mode != BodyMode::None;
@@ -476,11 +477,7 @@ pub fn RequestBuilder(
                     }
                 },
                 BuilderTab::Params => {
-                    let path_vars = if draft.path_params.is_empty() {
-                        crate::core::sync_path_params(&draft.url, &draft.path_params)
-                    } else {
-                        draft.path_params.clone()
-                    };
+                    let path_vars = crate::core::sync_path_params(&draft.url, &draft.path_params);
                     let url_has_query = draft.url.contains('?');
                     rsx! {
                         div { class: "params-section",
@@ -550,7 +547,11 @@ pub fn RequestBuilder(
                         }
                         if !path_vars.is_empty() {
                             div { class: "params-section", style: "margin-top: 18px;",
-                                div { class: "section-subtitle", "Path Variables" }
+                                div {
+                                    style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;",
+                                    div { class: "section-subtitle", style: "margin: 0;", "Path Variables" }
+                                    span { class: "hint", style: "font-size: 11px;", "From :param segments in URL" }
+                                }
                                 table { class: "kv-table",
                                     thead {
                                         tr {
@@ -562,27 +563,25 @@ pub fn RequestBuilder(
                                         for (i, row) in path_vars.iter().enumerate() {
                                             tr { key: "pv-{row.key}-{i}",
                                                 td {
-                                                    input {
-                                                        r#type: "text",
-                                                        readonly: true,
-                                                        value: ":{row.key}",
-                                                        style: "color: var(--var-env-fg); font-weight: 600; background: transparent;",
+                                                    div {
+                                                        class: "path-var-key-cell",
+                                                        style: "display: flex; align-items: center; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-body); font-weight: 600; color: var(--var-path-fg);",
+                                                        span { style: "opacity: 0.65;", ":" }
+                                                        span { "{row.key}" }
                                                     }
                                                 }
                                                 td {
                                                     VarHoverInput {
                                                         class: "kv-var-input".to_string(),
                                                         value: row.value.clone(),
-                                                        placeholder: "Value".to_string(),
+                                                        placeholder: format!("Value for :{}", row.key),
                                                         input_id: format!("np-path-val-{i}"),
                                                         vars: vars.clone(),
                                                         on_input: {
                                                             let row_key = row.key.clone();
                                                             move |val: String| {
                                                                 let mut d = live_draft.peek().clone();
-                                                                if d.path_params.is_empty() {
-                                                                    d.path_params = crate::core::sync_path_params(&d.url, &d.path_params);
-                                                                }
+                                                                d.path_params = crate::core::sync_path_params(&d.url, &d.path_params);
                                                                 if let Some(r) = d.path_params.iter_mut().find(|r| r.key == row_key) {
                                                                     r.value = val;
                                                                 }

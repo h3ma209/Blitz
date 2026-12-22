@@ -236,6 +236,7 @@ fn resolve_draft(
 
     let mut out = draft.clone();
     out.url = resolve(&draft.url);
+    out.path_params = resolve_kv(&draft.path_params);
     out.params = resolve_kv(&draft.params);
     out.headers = resolve_kv(&draft.headers);
     out.body = resolve(&draft.body);

@@ -2160,6 +2160,8 @@ button.env-menu-row:hover,
   position: fixed;
   z-index: 901;
   min-width: 168px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: var(--space-1);
   background: var(--surface-floating);
   backdrop-filter: var(--glass-blur);

@@ -158,6 +158,55 @@ pub fn Sidebar(
     let mut sort_menu_open = use_signal(|| false);
     let mut active_sort_mode = use_signal(CollectionSortMode::default);
 
+    use_effect(move || {
+        if let Some(menu) = ctx_menu() {
+            let x = menu.x;
+            let y = menu.y;
+            let script = format!(
+                r#"
+                requestAnimationFrame(() => {{
+                    const el = document.getElementById('sidebar-ctx-menu');
+                    if (!el) return;
+                    const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+                    const vw = document.documentElement.clientWidth || window.innerWidth;
+                    const vh = document.documentElement.clientHeight || window.innerHeight;
+                    const margin = 8;
+                    el.style.maxHeight = Math.max(120, Math.floor((vh - margin * 2) / zoom)) + 'px';
+                    const rect = el.getBoundingClientRect();
+                    const w = rect.width;
+                    const h = rect.height;
+                    let targetX = {x};
+                    let targetY = {y};
+                    if (targetX + w + margin > vw) {{
+                        targetX = Math.max(margin, vw - w - margin);
+                    }} else {{
+                        targetX = Math.max(margin, targetX);
+                    }}
+                    if (targetY + h + margin > vh) {{
+                        const flipped = targetY - h;
+                        targetY = flipped >= margin ? flipped : Math.max(margin, vh - h - margin);
+                    }} else {{
+                        targetY = Math.max(margin, targetY);
+                    }}
+                    el.style.left = (targetX / zoom) + 'px';
+                    el.style.top = (targetY / zoom) + 'px';
+                    const after = el.getBoundingClientRect();
+                    const dx = targetX - after.left;
+                    const dy = targetY - after.top;
+                    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {{
+                        el.style.left = (parseFloat(el.style.left) + dx / zoom) + 'px';
+                        el.style.top = (parseFloat(el.style.top) + dy / zoom) + 'px';
+                    }}
+                    el.style.visibility = 'visible';
+                }});
+                "#
+            );
+            spawn(async move {
+                let _ = document::eval(&script).await;
+            });
+        }
+    });
+
     let rows_memo = use_memo(move || {
         let cols: Vec<Collection> = collections
             .read()
@@ -1386,8 +1435,9 @@ pub fn Sidebar(
                             on_dismiss: move |_| ctx_menu.set(None),
                         }
                         div {
+                            id: "sidebar-ctx-menu",
                             class: "ctx-menu",
-                            style: "left: {mx}px; top: {my}px;",
+                            style: "left: {mx}px; top: {my}px; visibility: hidden;",
                             onclick: move |evt| evt.stop_propagation(),
                             if is_empty_menu {
                                 CtxMenuItem {

@@ -1,5 +1,34 @@
 [
   {
+    "version": "0.2.46",
+    "date": "2026-12-22",
+    "headline": "Path Variables, Exact Variable Hover & Context Menu Positioning",
+    "summary": "Hardened URL path variable extraction and substitution (Postman-style), switched variable hover detection to pixel-exact DOM rects with auto-dismiss on mouse leave, and fixed sidebar context menu viewport clamping/flipping under UI zoom.",
+    "sections": [
+      {
+        "title": "Path Variables",
+        "items": [
+          "Path-only extraction & substitution with exact segment boundaries (:id never corrupts :identity, supports :subscriberID, :key_param, :user-id, and {{baseUrl}} prefixes)",
+          "Separated :param spans from {{var}} template variables so path parameters never shadow environment, collection, or global variables",
+          "Resolved {{var}} expressions inside path parameter values in the request pipeline and always synced path variables from the URL in the Params tab"
+        ]
+      },
+      {
+        "title": "Variable Hover Popover",
+        "items": [
+          "Pixel-exact hover hit detection against rendered .var-highlight-mirror token rects clipped to visible input/textarea bounds",
+          "Popover auto-dismisses cleanly when leaving the variable bounds instead of staying open until clicking elsewhere (edit mode activates only when clicking into the popover input)"
+        ]
+      },
+      {
+        "title": "Sidebar Context Menu",
+        "items": [
+          "Fixed right-click menu positioning at non-100% UI zoom levels with viewport clamping, flip-up near the bottom edge, and scrollable max-height"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.45",
     "date": "2026-12-22",
     "headline": "Runner Overhaul, Themed Dropdowns & CRUD Generator",
