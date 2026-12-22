@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use crate::ui::{SelectMenu, SelectOption};
 
 use crate::core::{
     apply_collection_map, apply_environment_map, batch_move_items, detect_git_conflicts,
@@ -1659,12 +1660,11 @@ pub fn WorkbenchModals(
                             div { style: "display: flex; gap: 12px; align-items: center; margin-bottom: 12px; justify-content: space-between;",
                                 div { style: "display: flex; gap: 8px; align-items: center;",
                                     span { class: "hint", "Language:" }
-                                    select {
-                                        value: "{snippet_lang()}",
-                                        onchange: move |evt| snippet_lang.set(evt.value()),
-                                        for lang in snippet_languages() {
-                                            option { key: "{lang}", value: "{lang}", "{lang}" }
-                                        }
+                                    SelectMenu {
+                                        value: snippet_lang(),
+                                        aria_label: "Snippet language".to_string(),
+                                        on_change: move |v: String| snippet_lang.set(v),
+                                        options: snippet_languages().iter().map(|&l| SelectOption::new(l, l)).collect::<Vec<_>>(),
                                     }
                                 }
                                 label { style: "display: flex; gap: 6px; align-items: center; cursor: pointer; font-size: 12px;",

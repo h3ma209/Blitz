@@ -4,6 +4,7 @@
 //! to a `blitz.test(...)` script at send time (see `core::assertions`).
 
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 
 use crate::core::{Assertion, AssertionKind};
 
@@ -54,22 +55,21 @@ pub fn AssertionsEditor(
         }
 
         div { class: "assert-add-row",
-            select {
-                class: "assert-add-select",
-                value: "",
-                title: "Add an assertion",
-                onchange: move |evt: Event<FormData>| {
-                    if let Some(kind) = AssertionKind::default_for(&evt.value()) {
+            SelectMenu {
+                class: "assert-add-select".to_string(),
+                value: String::new(),
+                title: "Add an assertion".to_string(),
+                on_change: move |v: String| {
+                    if let Some(kind) = AssertionKind::default_for(&v) {
                         let mut next = live_list.peek().clone();
                         next.push(Assertion::new(kind));
                         live_list.set(next.clone());
                         on_change.call(next);
                     }
                 },
-                option { value: "", selected: true, "+ Add assertion…" }
-                for (key, label) in AssertionKind::picker_options() {
-                    option { value: "{key}", "{label}" }
-                }
+                options: std::iter::once(SelectOption::new("", "+ Add assertion…"))
+                    .chain(AssertionKind::picker_options().iter().map(|&(k, l)| SelectOption::new(k, l)))
+                    .collect::<Vec<_>>(),
             }
         }
     }

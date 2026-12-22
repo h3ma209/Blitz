@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{
@@ -1032,11 +1033,10 @@ pub fn ResponseViewer(
                             div { class: "response-diff-pane",
                                 div { class: "response-diff-toolbar",
                                     span { class: "hint", "Compare against:" }
-                                    select {
-                                        class: "response-diff-select",
-                                        value: "{select_val}",
-                                        onchange: move |evt: Event<FormData>| {
-                                            let val = evt.value();
+                                    SelectMenu {
+                                        class: "response-diff-select".to_string(),
+                                        value: select_val.to_string(),
+                                        on_change: move |val: String| {
                                             if val == "prev" {
                                                 diff_baseline.set(DiffBaseline::PreviousRun);
                                             } else if let Some(uuid_str) = val.strip_prefix("ex:") {
@@ -1045,23 +1045,14 @@ pub fn ResponseViewer(
                                                 }
                                             }
                                         },
-                                        option {
-                                            value: "prev",
-                                            selected: matches!(diff_baseline(), DiffBaseline::PreviousRun),
-                                            if prev_response.is_some() {
-                                                "Previous run"
-                                            } else {
-                                                "Previous run (none yet)"
-                                            }
-                                        }
-                                        for (ei, ex) in examples.iter().enumerate() {
-                                            option {
-                                                key: "{ex.id}-{ei}",
-                                                value: "ex:{ex.id}",
-                                                selected: diff_baseline() == DiffBaseline::Example(ex.id),
-                                                "Saved Example: {ex.name} ({ex.status})"
-                                            }
-                                        }
+                                        options: std::iter::once(SelectOption::new(
+                                                "prev",
+                                                if prev_response.is_some() { "Previous run" } else { "Previous run (none yet)" },
+                                            ))
+                                            .chain(examples.iter().map(|ex| {
+                                                SelectOption::new(format!("ex:{}", ex.id), format!("Saved Example: {} ({})", ex.name, ex.status))
+                                            }))
+                                            .collect::<Vec<_>>(),
                                     }
                                     if let (Some((_, old_status, _, old_ms, _)), Some((_, ref stats))) = (&baseline_data, &computed_diff) {
                                         {

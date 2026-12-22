@@ -3571,6 +3571,7 @@ button {
 }
 
 select,
+.select-trigger,
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 textarea {
   background: var(--bg-input);
@@ -3589,6 +3590,7 @@ select optgroup {
 }
 
 select:focus,
+.select-trigger[aria-expanded="true"],
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
 textarea:focus {
   outline: none;
@@ -5548,7 +5550,9 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
 .settings-page input[type="text"],
 .settings-page input[type="password"],
 .settings-page select,
-.runner-modal select {
+.settings-page .select-trigger,
+.runner-modal select,
+.runner-modal .select-trigger {
   width: 100%;
   background: var(--bg-input);
   border: 1px solid var(--surface-border);
@@ -5559,7 +5563,8 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
 
 .settings-page input[type="text"]:focus,
 .settings-page input[type="password"]:focus,
-.settings-page select:focus {
+.settings-page select:focus,
+.settings-page .select-trigger[aria-expanded="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 var(--focus-ring-width) var(--focus-ring);
 }
@@ -13389,4 +13394,124 @@ kbd,
 
 .response-more-item:hover {
   background: var(--bg-hover);
+}
+
+/* ---- SelectMenu: themed dropdown (src/ui/select_menu.rs) ---- */
+.select-menu {
+  display: contents;
+}
+
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.select-trigger:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.select-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-trigger-caret {
+  flex-shrink: 0;
+  margin-right: -2px;
+  color: var(--text-muted);
+  transition: transform var(--ease);
+}
+
+.select-trigger[aria-expanded="true"] .select-trigger-caret {
+  transform: rotate(180deg);
+}
+
+.select-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+}
+
+.select-menu-list {
+  position: fixed;
+  z-index: 3001;
+  visibility: hidden;
+  box-sizing: border-box;
+  max-width: min(520px, calc(100vw - 16px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-modal);
+  animation: var-popover-in 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.select-menu-group {
+  padding: 6px 8px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--spot-faint);
+  user-select: none;
+}
+
+.select-menu-group:not(:first-child) {
+  margin-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.select-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.select-menu-option.is-active {
+  background: var(--bg-hover);
+}
+
+.select-menu-option[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.select-menu-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-menu-check {
+  flex-shrink: 0;
+  color: var(--accent);
 }

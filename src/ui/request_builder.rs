@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
 use crate::core::{
@@ -2028,34 +2029,28 @@ fn SseWorkbench(
                 div { class: "sse-control-right",
                     label { class: "sse-inline-field",
                         span { "Max events" }
-                        select {
-                            class: "sse-compact-select",
-                            value: "{max_events()}",
-                            onchange: move |evt| {
-                                if let Ok(v) = evt.value().parse::<usize>() {
+                        SelectMenu {
+                            class: "sse-compact-select".to_string(),
+                            value: max_events().to_string(),
+                            on_change: move |v: String| {
+                                if let Ok(v) = v.parse::<usize>() {
                                     max_events.set(v);
                                 }
                             },
-                            option { value: "20", "20" }
-                            option { value: "40", "40" }
-                            option { value: "100", "100" }
-                            option { value: "250", "250" }
+                            options: ["20", "40", "100", "250"].map(|n| SelectOption::new(n, n)).to_vec(),
                         }
                     }
                     label { class: "sse-inline-field",
                         span { "Timeout" }
-                        select {
-                            class: "sse-compact-select",
-                            value: "{timeout_secs()}",
-                            onchange: move |evt| {
-                                if let Ok(v) = evt.value().parse::<u64>() {
+                        SelectMenu {
+                            class: "sse-compact-select".to_string(),
+                            value: timeout_secs().to_string(),
+                            on_change: move |v: String| {
+                                if let Ok(v) = v.parse::<u64>() {
                                     timeout_secs.set(v);
                                 }
                             },
-                            option { value: "15", "15s" }
-                            option { value: "20", "20s" }
-                            option { value: "45", "45s" }
-                            option { value: "90", "90s" }
+                            options: ["15", "20", "45", "90"].map(|n| SelectOption::new(n, format!("{n}s"))).to_vec(),
                         }
                     }
                     button {
@@ -2981,11 +2976,12 @@ fn BodyEditor(
         BodyMode::Binary => "binary",
     };
     rsx! {
-        select {
-            value: "{mode_str}",
-            onchange: move |evt: Event<FormData>| {
+        SelectMenu {
+            value: mode_str.to_string(),
+            aria_label: "Body type".to_string(),
+            on_change: move |v: String| {
                 let mut cur = live_body.peek().clone();
-                cur.0 = match evt.value().as_str() {
+                cur.0 = match v.as_str() {
                     "raw" => BodyMode::Raw,
                     "urlencoded" => BodyMode::Urlencoded,
                     "formdata" => BodyMode::FormData,
@@ -2996,12 +2992,14 @@ fn BodyEditor(
                 live_body.set(cur.clone());
                 on_change.call(cur);
             },
-            option { value: "none", "none" }
-            option { value: "raw", "raw (JSON / text)" }
-            option { value: "urlencoded", "x-www-form-urlencoded" }
-            option { value: "formdata", "form-data" }
-            option { value: "graphql", "GraphQL" }
-            option { value: "binary", "binary (file)" }
+            options: vec![
+                SelectOption::new("none", "none"),
+                SelectOption::new("raw", "raw (JSON / text)"),
+                SelectOption::new("urlencoded", "x-www-form-urlencoded"),
+                SelectOption::new("formdata", "form-data"),
+                SelectOption::new("graphql", "GraphQL"),
+                SelectOption::new("binary", "binary (file)"),
+            ],
         }
         if mode == BodyMode::Raw {
             div { class: "body-editor-toolbar",
@@ -3529,30 +3527,33 @@ pub(crate) fn AuthEditor(
         div { class: "auth-type-bar",
             span { class: "auth-type-field-label", "Authorization Type" }
             div { class: "auth-type-select-wrap",
-                select {
-                    class: "auth-type-select",
-                    aria_label: "Authorization type",
-                    value: "{auth_type_str(auth_type)}",
-                    onchange: move |evt: Event<FormData>| {
+                SelectMenu {
+                    class: "auth-type-select".to_string(),
+                    aria_label: "Authorization type".to_string(),
+                    value: auth_type_str(auth_type).to_string(),
+                    on_change: move |v: String| {
                         let mut a = live_auth.peek().clone();
-                        a.auth_type = parse_auth(&evt.value());
+                        a.auth_type = parse_auth(&v);
                         live_auth.set(a.clone());
                         on_change.call(a);
                     },
-                    option { value: "inherit", "Inherit from parent" }
-                    option { value: "no_auth", "No Auth" }
-                    option { value: "bearer", "Bearer Token" }
-                    option { value: "basic", "Basic Auth" }
-                    option { value: "api_key", "API Key" }
-                    option { value: "digest", "Digest" }
-                    option { value: "oauth2", "OAuth 2.0" }
-                    option { value: "oauth1", "OAuth 1.0" }
-                    option { value: "hawk", "Hawk" }
-                    option { value: "ntlm", "NTLM" }
-                    option { value: "aws_sigv4", "AWS Signature" }
-                    option { value: "edgegrid", "Akamai EdgeGrid" }
+                    options: [
+                        ("inherit", "Inherit from parent"),
+                        ("no_auth", "No Auth"),
+                        ("bearer", "Bearer Token"),
+                        ("basic", "Basic Auth"),
+                        ("api_key", "API Key"),
+                        ("digest", "Digest"),
+                        ("oauth2", "OAuth 2.0"),
+                        ("oauth1", "OAuth 1.0"),
+                        ("hawk", "Hawk"),
+                        ("ntlm", "NTLM"),
+                        ("aws_sigv4", "AWS Signature"),
+                        ("edgegrid", "Akamai EdgeGrid"),
+                    ]
+                    .map(|(v, l)| SelectOption::new(v, l))
+                    .to_vec(),
                 }
-                super::icons::ActionIcon { name: "chevron-down", size: 14, class: "auth-type-caret".to_string() }
             }
             span { class: "auth-type-summary", "{auth_badge_text}" }
         }
@@ -3689,17 +3690,18 @@ pub(crate) fn AuthEditor(
         }
         if auth_type == AuthType::Oauth2 {
             div { class: "auth-type-select-wrap",
-                select {
-                    class: "auth-type-select",
-                    aria_label: "OAuth 2.0 Grant Type",
+                SelectMenu {
+                    class: "auth-type-select".to_string(),
+                    aria_label: "OAuth 2.0 Grant Type".to_string(),
                     value: match auth.oauth2.grant {
                         OAuth2Grant::ClientCredentials => "client_creds",
                         OAuth2Grant::AuthorizationCode => "auth_code",
                         OAuth2Grant::DeviceCode => "device_code",
-                    },
-                    onchange: move |evt: Event<FormData>| {
+                    }
+                    .to_string(),
+                    on_change: move |v: String| {
                         let mut a = live_auth.peek().clone();
-                        a.oauth2.grant = match evt.value().as_str() {
+                        a.oauth2.grant = match v.as_str() {
                             "auth_code" => OAuth2Grant::AuthorizationCode,
                             "device_code" => OAuth2Grant::DeviceCode,
                             _ => OAuth2Grant::ClientCredentials,
@@ -3707,11 +3709,12 @@ pub(crate) fn AuthEditor(
                         live_auth.set(a.clone());
                         on_change.call(a);
                     },
-                    option { value: "client_creds", "Client Credentials" }
-                    option { value: "auth_code", "Authorization Code" }
-                    option { value: "device_code", "Device Code" }
+                    options: vec![
+                        SelectOption::new("client_creds", "Client Credentials"),
+                        SelectOption::new("auth_code", "Authorization Code"),
+                        SelectOption::new("device_code", "Device Code"),
+                    ],
                 }
-                super::icons::ActionIcon { name: "chevron-down", size: 14, class: "auth-type-caret".to_string() }
             }
             if auth.oauth2.grant == OAuth2Grant::AuthorizationCode {
                 label { class: "hint", style: "display: flex; align-items: center; gap: 6px; margin: 4px 0;",
