@@ -485,6 +485,25 @@ fn restore_backups(backups: &[(PathBuf, PathBuf)]) {
         ])
     }
 
+    /// Copy the saved workspace to `backups/<time>/` and keep the five newest copies.
+    pub fn backup(&self) -> Result<PathBuf, StorageError> {
+        let all = self.root.join("backups");
+        let dir = all.join(chrono::Local::now().format("%Y-%m-%d_%H%M%S%3f").to_string());
+        fs::create_dir_all(&dir)?;
+        for name in ["collections.json", "snapshot.json", "vault.json"] {
+            let src = self.root.join(name);
+            if src.is_file() {
+                fs::copy(&src, dir.join(name))?;
+            }
+        }
+        let mut old: Vec<PathBuf> = fs::read_dir(&all)?.flatten().map(|e| e.path()).collect();
+        old.sort();
+        for stale in old.iter().rev().skip(5) {
+            let _ = fs::remove_dir_all(stale);
+        }
+        Ok(dir)
+    }
+
     /// Persist view/tab/response state without re-serializing multi-MB `collections.json`.
     pub fn save_view_state(&self, snapshot: &AppSnapshot) -> Result<(), StorageError> {
         let text = serde_json::to_string_pretty(snapshot)?;

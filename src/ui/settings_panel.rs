@@ -1251,6 +1251,7 @@ pub fn SettingsPanel(
                                                                                         last_status: String::new(),
                                                                                         last_branch: String::new(),
                                                                                         recent_repos: cloud_recent_repos(),
+                                                                                        unpushed: Vec::new(),
                                                                                     };
                                                                                     cs.record_recent_repo();
                                                                                     on_event.call(SettingsEvent::Save(AppSettings {
@@ -1515,6 +1516,7 @@ pub fn SettingsPanel(
                                     last_status: cur.cloud_sync.last_status,
                                     last_branch: cur.cloud_sync.last_branch,
                                     recent_repos: cloud_recent_repos(),
+                                    unpushed: cur.cloud_sync.unpushed,
                                 };
                                 cs.record_recent_repo();
                                 cs

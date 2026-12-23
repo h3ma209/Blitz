@@ -134,7 +134,7 @@ pub use sandbox::{
 };
 pub use scripts::{normalize_script_to_blitz, run_script_ex, ScriptRunOutcome};
 pub use cloud_sync::{
-    abort_git_rebase, branch_name_for_env, clone_or_ensure, default_branch, detect_git_conflicts,
+    abort_git_rebase, branch_name_for_env, default_branch, detect_git_conflicts,
     get_conflict_file_versions, get_team_activity, get_team_activity_ex,
     import_workspace_globals, import_workspace_tree, is_git_repo, is_merge_in_progress,
     is_noreply_user, is_rebase_in_progress, link_folder, load_synced_tree_with_secrets,

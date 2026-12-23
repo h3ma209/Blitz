@@ -882,6 +882,9 @@ pub fn import_workspace_tree(
     }
 
     deduplicate_environments_by_id(&mut environments);
+    // Whatever is in the repo is shared.
+    collections.iter_mut().for_each(|c| c.local_only = false);
+    environments.iter_mut().for_each(|e| e.local_only = false);
     Ok((collections, environments))
 }
 

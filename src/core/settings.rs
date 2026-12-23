@@ -1040,6 +1040,9 @@ pub struct CloudSyncSettings {
     /// Recently used Git repositories (most-recently-used first, max 8).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_repos: Vec<RecentGitRepo>,
+    /// Items moved between Synced and Local only whose move has not reached the repository yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unpushed: Vec<uuid::Uuid>,
 }
 
 impl CloudSyncSettings {
@@ -1079,6 +1082,17 @@ impl CloudSyncSettings {
         let clone = self.resolved_clone_path(data_root);
         !crate::core::cloud_sync::is_git_repo(&clone)
             || crate::core::cloud_sync::read_origin_url(&clone).is_some()
+    }
+
+    /// Short name of the configured repository, `None` when none is configured.
+    pub fn repo_name(&self) -> Option<String> {
+        let source = match self.remote_url.trim() {
+            "" => self.clone_path.trim(),
+            remote => remote,
+        };
+        let name = source.trim_end_matches(['/', '\\']).rsplit(['/', '\\', ':']).next()?;
+        let name = name.trim_end_matches(".git");
+        (!name.is_empty()).then(|| name.to_string())
     }
 
     /// True if `(other_remote, other_clone)` points to the same Git repository as `self`.

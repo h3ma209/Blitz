@@ -141,6 +141,10 @@ pub struct Collection {
     /// Saved Collection Runner playlists (named ordered request subsets + run settings).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runner_presets: Vec<RunnerPreset>,
+    /// Kept on this machine: Git sync never exports it. False in data saved before this
+    /// field existed, so items that were already shared stay shared.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_only: bool,
 }
 
 impl CollectionEnvOverrides {
@@ -173,6 +177,7 @@ impl Default for Collection {
             icon: None,
             color: None,
             runner_presets: vec![],
+            local_only: true,
         }
     }
 }
@@ -199,6 +204,7 @@ impl Collection {
             icon: None,
             color: None,
             runner_presets: vec![],
+            local_only: true,
         }
     }
 
@@ -216,6 +222,7 @@ impl Collection {
         copy.id = Uuid::new_v4();
         copy.name = format!("{} Copy", self.name);
         copy.favorite = false;
+        copy.local_only = true;
         remint_tree_ids(&mut copy.items);
         copy
     }

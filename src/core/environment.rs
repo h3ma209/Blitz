@@ -50,6 +50,10 @@ pub struct Environment {
     pub color: Option<String>,
     #[serde(default)]
     pub values: Vec<EnvVar>,
+    /// Kept on this machine: Git sync never exports it. False in data saved before this
+    /// field existed, so items that were already shared stay shared.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_only: bool,
 }
 
 impl Environment {
@@ -60,6 +64,7 @@ impl Environment {
             icon: None,
             color: None,
             values: vec![],
+            local_only: true,
         }
     }
 

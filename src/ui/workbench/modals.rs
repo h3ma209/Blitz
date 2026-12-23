@@ -43,6 +43,8 @@ pub fn VarsPage(st: WorkbenchState) -> Element {
     let mut active_env_id = st.active_env_id;
     let mut editing_env_id = st.editing_env_id;
     let mut vars = st.vars;
+    let repo_linked = (st.app_settings)().cloud_sync.repo_name().is_some();
+    let sync_paused = !(st.app_settings)().cloud_sync.enabled;
     let mut drag_env_idx = use_signal(|| None::<usize>);
     let mut drop_env_idx = use_signal(|| None::<usize>);
 
@@ -255,6 +257,27 @@ pub fn VarsPage(st: WorkbenchState) -> Element {
                                                 }
                                             }
                                             div { style: "display: flex; gap: 8px; align-items: center;",
+                                                if repo_linked && !env.name.trim().eq_ignore_ascii_case("Local") {
+                                                    button {
+                                                        class: "btn btn-ghost",
+                                                        title: if env.local_only {
+                                                            "Only on this machine. Click to share it through Git"
+                                                        } else {
+                                                            "Shared through Git. Click to keep it on this machine"
+                                                        },
+                                                        onclick: move |_| {
+                                                            let mut st = st;
+                                                            st.pending_share_change.set(Some(env_id));
+                                                        },
+                                                        if env.local_only {
+                                                            "Local only"
+                                                        } else if sync_paused {
+                                                            "Synced (paused)"
+                                                        } else {
+                                                            "Synced"
+                                                        }
+                                                    }
+                                                }
                                                 if !is_active {
                                                     button {
                                                         class: "btn btn-ghost",
@@ -1053,6 +1076,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                     if (st.cloud_busy)() || team_syncing() {
                         return;
                     }
+                    if crate::ui::workbench::cloud::ask_if_sync_off(st, crate::ui::workbench::cloud::CloudAction::Pull) {
+                        return;
+                    }
                     let Ok(store) = JsonStore::open_default() else {
                         return;
                     };
@@ -1062,7 +1088,6 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         status_msg.set("Configure Remote Git URL in Cloud Settings first".into());
                         return;
                     }
-                    settings.cloud_sync.enabled = true;
                     let clone_path = settings.cloud_sync.resolved_clone_path(&root);
                     let envs = environments();
                     let cols = collections();
@@ -1096,7 +1121,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                     st_busy.patch_cloud_meta(
                                         &updated_settings.cloud_sync.last_status,
                                         &updated_settings.cloud_sync.last_branch,
-                                        Some(true),
+                                        None,
                                         None,
                                         None,
                                     );
@@ -1123,7 +1148,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 st_busy.patch_cloud_meta(
                                     &synced.result.message,
                                     &synced.result.branch,
-                                    Some(true),
+                                    None,
                                     None,
                                     None,
                                 );
@@ -1152,6 +1177,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                     if (st.cloud_busy)() || team_syncing() {
                         return;
                     }
+                    if crate::ui::workbench::cloud::ask_if_sync_off(st, crate::ui::workbench::cloud::CloudAction::Push) {
+                        return;
+                    }
                     let Ok(store) = JsonStore::open_default() else {
                         return;
                     };
@@ -1161,7 +1189,6 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         status_msg.set("Configure Remote Git URL in Cloud Settings first".into());
                         return;
                     }
-                    settings.cloud_sync.enabled = true;
                     let clone_path = settings.cloud_sync.resolved_clone_path(&root);
                     let envs = environments();
                     let cols = collections();
@@ -1203,7 +1230,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             st_busy.patch_cloud_meta(
                                 &updated_settings.cloud_sync.last_status,
                                 &updated_settings.cloud_sync.last_branch,
-                                Some(true),
+                                None,
                                 None,
                                 None,
                             );
@@ -1333,9 +1360,10 @@ pub fn WorkbenchModals(
                                 onclick: move |_| {
                                     let mut st = st;
                                     pending_git_switch.set(None);
+                                    let prev = (st.app_settings)().cloud_sync;
                                     st.app_settings.set(next_settings.clone());
                                     st.persist_local();
-                                    crate::ui::workbench::cloud::cloud_switch_repo(st);
+                                    crate::ui::workbench::cloud::cloud_switch_repo(st, prev);
                                 },
                                 "Discard & Switch"
                             }
@@ -1456,6 +1484,109 @@ pub fn WorkbenchModals(
                             st.commit_workspace_switch(switch.clone());
                         },
                         "Yes, switch"
+                    }
+                }
+            }
+        }
+
+        if let Some(id) = (st.pending_share_change)() {
+            {
+                let mut pending = st.pending_share_change;
+                let (name, sharing) = collections()
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| (c.name.clone(), c.local_only))
+                    .or_else(|| {
+                        (st.environments)().iter().find(|e| e.id == id).map(|e| (e.name.clone(), e.local_only))
+                    })
+                    .unwrap_or_default();
+                let cs = (st.app_settings)().cloud_sync;
+                let repo = cs.repo_name().unwrap_or_default();
+                let paused = !cs.enabled;
+                let when = if paused { "when you turn sync back on" } else { "now" };
+                rsx! {
+                    ModalShell {
+                        title: if sharing { "Share with your team?".to_string() } else { "Stop sharing?".to_string() },
+                        z_index: 2400,
+                        on_close: move |_| pending.set(None),
+                        div { class: "modal-body",
+                            if sharing {
+                                p { "“{name}” is uploaded to {repo} {when}. Everyone with access to the repository can read it." }
+                                p { class: "hint", "Taking it back later does not erase it from the Git history." }
+                            } else {
+                                p { "“{name}” stays on this machine and is removed from {repo} {when}." }
+                                p { class: "hint", "Teammates lose it when they pull. Earlier versions remain in the Git history." }
+                            }
+                            if !paused {
+                                p { class: "hint", "This runs a full Sync: other pending changes are uploaded and your team's changes are pulled in." }
+                            }
+                        }
+                        div { class: "modal-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                onclick: move |_| pending.set(None),
+                                "Cancel"
+                            }
+                            button {
+                                class: if sharing { "btn btn-primary" } else { "btn btn-ghost danger" },
+                                onclick: move |_| {
+                                    let mut st = st;
+                                    pending.set(None);
+                                    st.set_local_only(id, !sharing);
+                                    if !paused {
+                                        crate::ui::workbench::cloud::sync_unpushed(st);
+                                    }
+                                },
+                                match (sharing, paused) {
+                                    (true, false) => "Share & sync",
+                                    (true, true) => "Share later",
+                                    (false, false) => "Stop sharing & sync",
+                                    (false, true) => "Stop sharing",
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(action) = (st.pending_sync_on)() {
+            {
+                use crate::ui::workbench::cloud::{turn_sync_on, CloudAction};
+                let mut pending = st.pending_sync_on;
+                let cs = (st.app_settings)().cloud_sync;
+                let repo = cs.repo_name().unwrap_or_default();
+                let moves = !cs.unpushed.is_empty();
+                rsx! {
+                    ModalShell {
+                        title: "Turn sync on?".to_string(),
+                        z_index: 2400,
+                        on_close: move |_| pending.set(None),
+                        div { class: "modal-body",
+                            p { "Sync with {repo} is off. This turns it on, and it stays on until you turn it off in Cloud Settings." }
+                            if moves {
+                                p { class: "hint", "Items you moved between Synced and Local only are uploaded or removed too." }
+                            }
+                        }
+                        div { class: "modal-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                onclick: move |_| pending.set(None),
+                                "Cancel"
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                onclick: move |_| {
+                                    pending.set(None);
+                                    turn_sync_on(st, action);
+                                },
+                                match action {
+                                    CloudAction::Pull => "Turn on & pull",
+                                    CloudAction::Push => "Turn on & push",
+                                    CloudAction::Sync(_) | CloudAction::Moves => "Turn on & sync",
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -30,6 +30,12 @@ pub enum SidebarAction {
     Delete,
     Duplicate,
     Favorite,
+    /// Share a collection through Git sync.
+    MakeSynced,
+    /// Keep a collection on this machine only.
+    MakeLocal,
+    /// Sync again after a move that did not reach the repository.
+    RetrySync,
     Sort,
     MoveItem,
     BatchDelete,
@@ -142,6 +148,13 @@ pub fn Sidebar(
     active_request_id: Option<Uuid>,
     history: Signal<Vec<HistoryEntry>>,
     #[props(default = true)] history_collapsed: bool,
+    /// Configured Git repository. When set, the tree is split into Synced and Local only.
+    repo_name: Option<String>,
+    /// The repository is configured, but sync is turned off.
+    #[props(default)] sync_paused: bool,
+    /// Collections whose last move between the sections is not in the repository yet.
+    #[props(default)] unpushed: Vec<Uuid>,
+    #[props(default)] syncing: bool,
     on_event: EventHandler<SidebarEvent>,
 ) -> Element {
     // Empty = all folded (Postman-style). Parent remounts via `key=fold_epoch` to refold.
@@ -169,13 +182,28 @@ pub fn Sidebar(
         }
     });
 
+    let split = repo_name.is_some();
+    let mut split_sig = use_signal(|| split);
+    if *split_sig.peek() != split {
+        split_sig.set(split);
+    }
+    // Folded sections: [synced, local only].
+    let folded = use_signal(|| [false; 2]);
+    let mut section_drop = use_signal(|| None::<bool>);
+
     let rows_memo = use_memo(move || {
-        let cols: Vec<Collection> = collections
+        let mut cols: Vec<Collection> = collections
             .read()
             .iter()
             .filter(|c| !is_internal_mcp_test_collection(&c.name))
             .cloned()
             .collect();
+        if split_sig() {
+            cols.sort_by_key(|c| c.local_only);
+            if search().trim().is_empty() {
+                cols.retain(|c| !folded()[c.local_only as usize]);
+            }
+        }
         let query = search();
         if !query.trim().is_empty() {
             // While searching, uncollapse all nodes with empty collapsed set and build search index
@@ -241,6 +269,80 @@ pub fn Sidebar(
             });
         }
     });
+
+    // Rows before this index belong to Synced, the rest to Local only.
+    let local_ids: HashSet<Uuid> =
+        collections.read().iter().filter(|c| c.local_only).map(|c| c.id).collect();
+    let local_start = rows_memo
+        .read()
+        .iter()
+        .position(|r| local_ids.contains(&r.collection_id))
+        .unwrap_or(total_matches);
+    let section_counts = {
+        let cols = collections.read();
+        let shown = cols.iter().filter(|c| !is_internal_mcp_test_collection(&c.name));
+        let local = shown.clone().filter(|c| c.local_only).count();
+        [shown.count() - local, local]
+    };
+    // Drop of a dragged collection on a section: true = Local only.
+    let mut drop_on_section = move |to_local: bool| {
+        let moved = dragging()
+            .and_then(|id| collections.read().iter().find(|c| c.id == id).map(|c| (id, c.local_only)));
+        if let Some((id, is_local)) = moved {
+            if is_local != to_local {
+                let action = if to_local { SidebarAction::MakeLocal } else { SidebarAction::MakeSynced };
+                on_event.call(SidebarEvent::new(action, Some(id), Some(id)));
+            }
+        }
+        dragging.set(None);
+        section_drop.set(None);
+        drop_target.set(None);
+    };
+    let section_head = move |local: bool| {
+        let mut folded = folded;
+        let count = section_counts[local as usize];
+        let is_folded = folded()[local as usize] && !query_active;
+        let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
+        let title = match (&repo_name, local) {
+            (Some(repo), false) if sync_paused => format!("Synced · {repo} (paused)"),
+            (Some(repo), false) => format!("Synced · {repo}"),
+            _ => "Local only".to_string(),
+        };
+        let hint = if local {
+            "Kept on this machine. Drag a collection to Synced to share it"
+        } else if sync_paused {
+            "Sync is off: changes stay on this machine until you turn it on in Cloud Settings"
+        } else {
+            "Shared through Git. Drag a collection to Local only to stop sharing it"
+        };
+        rsx! {
+            div {
+                class: if section_drop() == Some(local) { "tree-section-head drop-target" } else { "tree-section-head" },
+                role: "button",
+                aria_expanded: if is_folded { "false" } else { "true" },
+                title: "{hint}",
+                onclick: move |evt| {
+                    evt.stop_propagation();
+                    folded.with_mut(|f| f[local as usize] = !f[local as usize]);
+                },
+                ondragover: move |evt| {
+                    if dragging().is_some_and(|id| collections.read().iter().any(|c| c.id == id && c.local_only != local)) {
+                        evt.prevent_default();
+                        section_drop.set(Some(local));
+                    }
+                },
+                ondragleave: move |_| section_drop.set(None),
+                ondrop: move |evt| {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    drop_on_section(local);
+                },
+                super::icons::ActionIcon { name: chevron, size: 12 }
+                span { class: "tree-section-title", "{title}" }
+                span { class: "tree-section-count", "{count}" }
+            }
+        }
+    };
 
     let empty = collections.read().is_empty() || (query_active && total_matches == 0);
     let highlight_term = search_highlight_term(&query_raw);
@@ -821,6 +923,9 @@ pub fn Sidebar(
                             }
                         }
                     },
+                    if split {
+                        {section_head(false)}
+                    }
                     if win_start > 0 {
                         div {
                             aria_hidden: "true",
@@ -838,6 +943,7 @@ pub fn Sidebar(
                                 .take(win_end.saturating_sub(win_start))
                             {
                                 {
+                                    let head_before = (split && idx == local_start).then(|| section_head(true));
                                     let row_id = row.id;
                                     let col_id = row.collection_id;
                                     let depth = row.depth as usize;
@@ -878,6 +984,8 @@ pub fn Sidebar(
                             } else {
                                 name.clone()
                             };
+                            let in_local = local_ids.contains(&col_id);
+                            let local_ids_over = local_ids.clone();
                             let kind_for_ctx = kind.clone();
                             let kind_for_click = kind.clone();
 
@@ -899,13 +1007,12 @@ pub fn Sidebar(
                                 row_class.push_str(" tree-selected");
                             }
 
-                            rsx! {
+                            let row_el = rsx! {
                                 div {
-                                    key: "{row_id}",
                                     id: "tree-row-{row_id}",
                                     class: "{row_class}",
                                     style: "padding-left: {pad}px;",
-                                    draggable: if !is_col { "true" } else { "false" },
+                                    draggable: if !is_col || split { "true" } else { "false" },
                                     ondragstart: move |evt| {
                                         if !is_col {
                                             evt.stop_propagation();
@@ -917,13 +1024,29 @@ pub fn Sidebar(
                                                 "text/plain",
                                                 &row_id.to_string(),
                                             );
+                                        } else if split {
+                                            evt.stop_propagation();
+                                            dragging.set(Some(row_id));
+                                            let _ = evt.data.data_transfer().set_data(
+                                                "text/plain",
+                                                &row_id.to_string(),
+                                            );
                                         }
                                     },
                                     ondragend: move |_| {
                                         dragging.set(None);
                                         drop_target.set(None);
+                                        section_drop.set(None);
                                     },
                                     ondragover: move |evt| {
+                                        if let Some(src) = dragging().filter(|id| collections.read().iter().any(|c| c.id == *id)) {
+                                            // A collection only moves between the two sections.
+                                            if local_ids_over.contains(&src) != in_local {
+                                                evt.prevent_default();
+                                                section_drop.set(Some(in_local));
+                                            }
+                                            return;
+                                        }
                                         if can_drop {
                                             if let Some(src) = dragging() {
                                                 if src != row_id && !selected_ids().contains(&row_id) {
@@ -941,6 +1064,10 @@ pub fn Sidebar(
                                     ondrop: move |evt| {
                                         evt.prevent_default();
                                         evt.stop_propagation();
+                                        if dragging().is_some_and(|id| collections.read().iter().any(|c| c.id == id)) {
+                                            drop_on_section(in_local);
+                                            return;
+                                        }
                                         if can_drop {
                                             if let Some(src) = dragging() {
                                                 let sel = selected_ids();
@@ -1263,13 +1390,41 @@ pub fn Sidebar(
                                             {
                                                 highlight_tree_label(&label, highlight_term)
                                             }
+                                            if split && is_col && unpushed.contains(&row_id) {
+                                                if syncing {
+                                                    span { class: "loading-spinner spinner-sm", title: "Syncing" }
+                                                } else {
+                                                    button {
+                                                        class: "tree-unpushed",
+                                                        title: if in_local {
+                                                            "Still in the repository. Click to sync again"
+                                                        } else {
+                                                            "Not in the repository yet. Click to sync again"
+                                                        },
+                                                        onclick: move |evt| {
+                                                            evt.stop_propagation();
+                                                            on_event.call(SidebarEvent::new(SidebarAction::RetrySync, None, None));
+                                                        },
+                                                        "Not pushed"
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+                                }
+                            };
+                            rsx! {
+                                Fragment { key: "{row_id}",
+                                    {head_before}
+                                    {row_el}
                                 }
                             }
                         }
                         }
                         }
+                    }
+                    if split && local_start >= win_end {
+                        {section_head(true)}
                     }
                     if win_end < rendered_len {
                         div {
@@ -1301,6 +1456,7 @@ pub fn Sidebar(
                     let mcol = menu.collection_id;
                     let mkind = menu.kind.clone();
                     let is_empty_menu = mid.is_nil();
+                    let ctx_is_local = collections.read().iter().any(|c| c.id == mid && c.local_only);
                     rsx! {
                         DismissBackdrop {
                             z_index: 900,
@@ -1435,6 +1591,20 @@ pub fn Sidebar(
                                                         Some(mcol),
                                                     ));
                                                 },
+                                            }
+                                            if split {
+                                                CtxMenuItem {
+                                                    label: if ctx_is_local { "Move to Synced" } else { "Move to Local only" },
+                                                    onclick: move |_| {
+                                                        ctx_menu.set(None);
+                                                        let action = if ctx_is_local {
+                                                            SidebarAction::MakeSynced
+                                                        } else {
+                                                            SidebarAction::MakeLocal
+                                                        };
+                                                        on_event.call(SidebarEvent::new(action, Some(mid), Some(mcol)));
+                                                    },
+                                                }
                                             }
                                             CtxMenuItem {
                                                 label: "Favorite",

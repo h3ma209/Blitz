@@ -1926,6 +1926,52 @@ button.env-menu-row:hover,
   margin-bottom: var(--space-4);
 }
 
+.tree-section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-section-head:hover {
+  background: var(--bg-hover);
+}
+
+.tree-section-head.drop-target {
+  outline: 1px solid var(--spot-green);
+  background: var(--accent-soft);
+}
+
+.tree-section-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tree-section-count {
+  font-size: 11px;
+}
+
+.tree-unpushed {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: none;
+  color: var(--warn);
+  font-size: 10px;
+  cursor: pointer;
+}
+
 .tree-row {
   display: flex;
   align-items: center;

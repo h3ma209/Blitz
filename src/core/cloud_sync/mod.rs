@@ -81,9 +81,14 @@ pub type LoadedWorkspaceTree = (Vec<Collection>, Vec<Environment>, HashMap<Strin
 /// Import the Git workspace tree & globals and restore all local secret credentials,
 /// secret variables, machine-local metadata, and the local-only `"Local"` environment.
 /// Uploaded files in the clone are copied into `data_root`.
+///
+/// `known` is what the clone held before the pull. Local items that are in neither `known`
+/// nor the new tree were never synced, so they are kept instead of dropped. Local-only items
+/// are always kept.
 pub fn load_synced_tree_with_secrets(
     data_root: &Path,
     clone: &Path,
+    known: &LoadedWorkspaceTree,
     local_cols: &[Collection],
     local_envs: &[Environment],
     local_globals: &HashMap<String, String>,
@@ -94,15 +99,90 @@ pub fn load_synced_tree_with_secrets(
     preserve_local_environment(&mut envs, local_envs);
     let mut globals = import_workspace_globals(clone);
     merge_global_secrets(&mut globals, local_globals);
+    for col in local_cols {
+        let was_known = known.0.iter().any(|c| c.id == col.id);
+        match cols.iter().position(|c| c.id == col.id) {
+            None if col.local_only || !was_known => cols.push(col.clone()),
+            // Made local, but the repo still has it until the next export.
+            Some(at) if col.local_only && was_known => cols[at] = col.clone(),
+            // The repo brought its own version of a collection that is local here: keep both.
+            Some(at) if col.local_only && Collection { local_only: false, ..col.clone() } != cols[at] => {
+                let mut copy = col.duplicate();
+                copy.name = format!("{} (local)", col.name);
+                cols.push(copy);
+            }
+            _ => {}
+        }
+    }
+    for env in local_envs.iter().filter(|e| !is_local_environment(&e.name)) {
+        let was_known = known.1.iter().any(|e| e.id == env.id);
+        let mut env = env.clone();
+        match envs.iter().position(|e| e.id == env.id) {
+            None if env.local_only || !was_known => {}
+            Some(at) if env.local_only && was_known => {
+                envs[at] = env;
+                continue;
+            }
+            Some(at) if env.local_only && Environment { local_only: false, ..env.clone() } != envs[at] => {
+                env.id = uuid::Uuid::new_v4();
+            }
+            _ => continue,
+        }
+        while envs.iter().any(|e| e.name.eq_ignore_ascii_case(&env.name)) {
+            env.name.push_str(" (local)");
+        }
+        envs.push(env);
+    }
+    for (key, value) in local_globals {
+        if !known.2.contains_key(key) {
+            globals.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
     import_assets(clone, data_root)?;
     Ok((cols, envs, globals))
 }
 
+/// What the clone holds right now, for the `known` argument of [`load_synced_tree_with_secrets`].
+fn clone_contents(clone: &Path) -> LoadedWorkspaceTree {
+    let (cols, envs) = import_workspace_tree(clone).unwrap_or_default();
+    (cols, envs, import_workspace_globals(clone))
+}
+
+/// Run `f` and tell it whether the clone has yet to be created. If the first load fails,
+/// remove the clone `f` created: a clone the app never loaded looks like "everything in it
+/// was deleted locally" to the next export.
+fn with_first_clone(
+    data_root: &Path,
+    settings: &mut AppSettings,
+    f: impl FnOnce(&mut AppSettings, bool) -> Result<SyncedWorkspace, String>,
+) -> Result<SyncedWorkspace, String> {
+    let clone = settings.cloud_sync.resolved_clone_path(data_root);
+    let first = !is_git_repo(&clone);
+    let res = f(settings, first);
+    if first && !matches!(&res, Ok(s) if s.result.ok) && is_git_repo(&clone) {
+        let _ = std::fs::remove_dir_all(&clone);
+    }
+    res
+}
+
 /// Switch to a configured Git repository (clone if needed, fetch/pull latest from remote if set)
 /// and load ONLY the files present in that repository with zero carryover from any previous git repo.
+/// `local` is what to keep next to the repo's files. It becomes local-only: linking a repository
+/// must not share anything the user did not pick.
 pub fn switch_git_workspace(
     data_root: &Path,
     settings: &mut AppSettings,
+    local: Option<&LoadedWorkspaceTree>,
+) -> Result<SyncedWorkspace, String> {
+    with_first_clone(data_root, settings, |settings, _| {
+        switch_git_workspace_inner(data_root, settings, local)
+    })
+}
+
+fn switch_git_workspace_inner(
+    data_root: &Path,
+    settings: &mut AppSettings,
+    local: Option<&LoadedWorkspaceTree>,
 ) -> Result<SyncedWorkspace, String> {
     let remote = settings.cloud_sync.remote_url.trim().to_string();
     let clone = settings.cloud_sync.resolved_clone_path(data_root);
@@ -161,9 +241,12 @@ pub fn switch_git_workspace(
         });
     }
 
-    let (cols, envs) = import_workspace_tree(&clone).map_err(|e| e.to_string())?;
-    let globals = import_workspace_globals(&clone);
-    import_assets(&clone, data_root)?;
+    let nothing = LoadedWorkspaceTree::default();
+    let mut local = local.unwrap_or(&nothing).clone();
+    local.0.iter_mut().for_each(|c| c.local_only = true);
+    local.1.iter_mut().for_each(|e| e.local_only = true);
+    let (cols, envs, globals) =
+        load_synced_tree_with_secrets(data_root, &clone, &nothing, &local.0, &local.1, &local.2)?;
     let branch = default_branch(&clone);
     let status = status_detail(&clone)
         .map(|s| {
@@ -195,6 +278,7 @@ pub fn switch_git_workspace(
     })
 }
 
+/// Write the shared part of the workspace into the clone; local-only items are left out.
 fn export_to_clone(
     data_root: &Path,
     clone: &Path,
@@ -204,6 +288,22 @@ fn export_to_clone(
     environments: &[Environment],
     variables: &VariableContext,
 ) -> Result<(), String> {
+    export_tree(clone, remote, active_env_name, collections, environments, variables)?;
+    let shared: Vec<_> = collections.iter().filter(|c| !c.local_only).cloned().collect();
+    export_used_assets(data_root, clone, &shared)
+}
+
+/// [`export_to_clone`] without the uploaded files.
+fn export_tree(
+    clone: &Path,
+    remote: &str,
+    active_env_name: &str,
+    collections: &[Collection],
+    environments: &[Environment],
+    variables: &VariableContext,
+) -> Result<(), String> {
+    let collections: Vec<_> = collections.iter().filter(|c| !c.local_only).cloned().collect();
+    let environments: Vec<_> = environments.iter().filter(|e| !e.local_only).cloned().collect();
     let project_name = collections
         .first()
         .map(|c| c.name.clone())
@@ -213,12 +313,11 @@ fn export_to_clone(
         &project_name,
         remote,
         active_env_name,
-        collections,
-        environments,
+        &collections,
+        &environments,
         variables,
     )
-    .map_err(|e| e.to_string())?;
-    export_used_assets(data_root, clone, collections)
+    .map_err(|e| e.to_string())
 }
 
 /// On Save: export tree → `git add` → **commit only** (never push).
@@ -371,6 +470,22 @@ pub fn sync_environment(
     env_name: &str,
     variables: &VariableContext,
 ) -> Result<SyncedWorkspace, String> {
+    with_first_clone(data_root, settings, |settings, first| {
+        sync_environment_inner(
+            data_root, settings, collections, environments, env_name, variables, first,
+        )
+    })
+}
+
+fn sync_environment_inner(
+    data_root: &Path,
+    settings: &mut AppSettings,
+    collections: &[Collection],
+    environments: &[Environment],
+    env_name: &str,
+    variables: &VariableContext,
+    first: bool,
+) -> Result<SyncedWorkspace, String> {
     if is_no_environment(env_name) {
         return Err("pick an environment before Sync".into());
     }
@@ -387,7 +502,6 @@ pub fn sync_environment(
     }
 
     let clone = settings.cloud_sync.resolved_clone_path(data_root);
-    let existed_before = is_git_repo(&clone);
     ensure_clone(&remote, &clone).map_err(|e| e.to_string())?;
 
     if is_rebase_in_progress(&clone) || is_merge_in_progress(&clone) {
@@ -412,8 +526,26 @@ pub fn sync_environment(
     let branch = default_branch(&clone);
     checkout_env_branch(&clone, &branch).map_err(|e| e.to_string())?;
 
-    let fresh_nonempty_clone = !existed_before
-        && collections.is_empty()
+    // First sync: join the repo's files with the local ones, or the export below would
+    // delete everything the local workspace does not have.
+    let joined = if first {
+        load_synced_tree_with_secrets(
+            data_root,
+            &clone,
+            &LoadedWorkspaceTree::default(),
+            collections,
+            environments,
+            &variables.global,
+        )?
+    } else {
+        (collections.to_vec(), environments.to_vec(), variables.global.clone())
+    };
+    let had_no_collections = collections.is_empty();
+    let (collections, environments) = (joined.0.as_slice(), joined.1.as_slice());
+    let variables = &VariableContext { global: joined.2.clone(), ..variables.clone() };
+
+    let fresh_nonempty_clone = first
+        && had_no_collections
         && (clone.join("collections").is_dir()
             || clone.join("environments").is_dir()
             || clone.join(".blitz").is_dir());
@@ -458,6 +590,7 @@ pub fn sync_environment(
         c
     };
 
+    let known = clone_contents(&clone);
     let pull = pull_rebase(&clone).map_err(|e| e.to_string())?;
     if !pull.ok {
         settings.cloud_sync.last_status = pull.message.clone();
@@ -472,7 +605,7 @@ pub fn sync_environment(
     }
 
     let (cols, envs, globals) =
-        load_synced_tree_with_secrets(data_root, &clone, collections, environments, &variables.global)?;
+        load_synced_tree_with_secrets(data_root, &clone, &known, collections, environments, &variables.global)?;
 
     let push = push_only(&clone).map_err(|e| e.to_string())?;
     let status = status_detail(&clone)
@@ -525,39 +658,12 @@ pub fn switch_env_branch(
     Ok((collections.to_vec(), environments.to_vec()))
 }
 
-/// Clone remote into configured path (or verify existing `.git`).
-pub fn clone_or_ensure(
-    data_root: &Path,
-    settings: &mut AppSettings,
-) -> Result<SyncResult, String> {
-    let remote = settings.cloud_sync.remote_url.trim().to_string();
-    if remote.is_empty() {
-        return Err("cloud sync: remote URL empty".into());
-    }
-    let clone = settings.cloud_sync.resolved_clone_path(data_root);
-    ensure_clone(&remote, &clone).map_err(|e| e.to_string())?;
-    settings.cloud_sync.enabled = true;
-    let status = status_detail(&clone)
-        .map(|s| s.summary_line())
-        .unwrap_or_else(|_| "cloned".into());
-    settings.cloud_sync.last_status = status.clone();
-    if let Ok(s) = status_detail(&clone) {
-        settings.cloud_sync.last_branch = s.branch;
-    }
-    settings.cloud_sync.record_recent_repo();
-    Ok(SyncResult {
-        ok: true,
-        skipped: false,
-        message: format!("linked · {} · {status}", clone.display()),
-        branch: settings.cloud_sync.last_branch.clone(),
-    })
-}
-
 /// Link an existing folder (must contain `.git` and preferably `.blitz/`).
 pub fn link_folder(
     data_root: &Path,
     settings: &mut AppSettings,
     folder: &Path,
+    local: Option<&LoadedWorkspaceTree>,
 ) -> Result<SyncedWorkspace, String> {
     if !is_git_repo(folder) {
         return Err(format!(
@@ -568,9 +674,12 @@ pub fn link_folder(
     settings.cloud_sync.enabled = true;
     settings.cloud_sync.clone_path = folder.display().to_string();
     settings.cloud_sync.remote_url = read_origin_url(folder).unwrap_or_default();
-    let (cols, envs) = import_workspace_tree(folder).unwrap_or_default();
-    let globals = import_workspace_globals(folder);
-    import_assets(folder, data_root)?;
+    let nothing = LoadedWorkspaceTree::default();
+    let mut local = local.unwrap_or(&nothing).clone();
+    local.0.iter_mut().for_each(|c| c.local_only = true);
+    local.1.iter_mut().for_each(|e| e.local_only = true);
+    let (cols, envs, globals) =
+        load_synced_tree_with_secrets(data_root, folder, &nothing, &local.0, &local.1, &local.2)?;
     let status = status_detail(folder)
         .map(|s| {
             settings.cloud_sync.last_branch = s.branch.clone();
@@ -646,6 +755,44 @@ pub fn pull_workspace(
     local_envs: &[Environment],
     local_globals: &HashMap<String, String>,
 ) -> Result<SyncedWorkspace, String> {
+    with_first_clone(data_root, settings, |settings, first| {
+        pull_workspace_inner(data_root, settings, local_cols, local_envs, local_globals, first)
+    })
+}
+
+/// Commit the local workspace into the clone. Items only the clone has are kept: a pull brings
+/// things in, it must not delete them from the repository.
+fn commit_before_pull(
+    data_root: &Path,
+    settings: &AppSettings,
+    clone: &Path,
+    local_cols: &[Collection],
+    local_envs: &[Environment],
+    local_globals: &HashMap<String, String>,
+) -> Result<SyncResult, String> {
+    let (mut cols, mut envs, mut globals) = clone_contents(clone);
+    cols.retain(|c| !local_cols.iter().any(|l| l.id == c.id));
+    cols.splice(0..0, local_cols.iter().cloned());
+    envs.retain(|e| !local_envs.iter().any(|l| l.id == e.id));
+    envs.splice(0..0, local_envs.iter().cloned());
+    globals.extend(local_globals.clone());
+    let variables = VariableContext { global: globals, ..Default::default() };
+    export_tree(clone, settings.cloud_sync.remote_url.trim(), "", &cols, &envs, &variables)?;
+    // Files of local collections only: for the others the clone has the right version.
+    let shared: Vec<_> = local_cols.iter().filter(|c| !c.local_only).cloned().collect();
+    export_used_assets(data_root, clone, &shared)?;
+    let message = Some(settings.cloud_sync.commit_message.trim()).filter(|m| !m.is_empty());
+    commit_local_changes(clone, message).map_err(|e| e.to_string())
+}
+
+fn pull_workspace_inner(
+    data_root: &Path,
+    settings: &mut AppSettings,
+    local_cols: &[Collection],
+    local_envs: &[Environment],
+    local_globals: &HashMap<String, String>,
+    first: bool,
+) -> Result<SyncedWorkspace, String> {
     if !settings.cloud_sync.enabled {
         return Err("cloud sync disabled — enable in Settings or Cloud menu".into());
     }
@@ -673,6 +820,22 @@ pub fn pull_workspace(
         });
     }
     checkout_env_branch(&clone, &branch).map_err(|e| e.to_string())?;
+    if !first {
+        // Commit local edits first, so Git merges them instead of the import replacing them.
+        // They may be missing from the clone: sync was off, or no environment was active.
+        let committed =
+            commit_before_pull(data_root, settings, &clone, local_cols, local_envs, local_globals)?;
+        if !committed.ok {
+            settings.cloud_sync.last_status = committed.message.clone();
+            return Ok(SyncedWorkspace {
+                collections: Vec::new(),
+                environments: Vec::new(),
+                globals: HashMap::new(),
+                result: committed,
+            });
+        }
+    }
+    let known = if first { LoadedWorkspaceTree::default() } else { clone_contents(&clone) };
     let result = pull_rebase(&clone).map_err(|e| e.to_string())?;
     settings.cloud_sync.last_status = result.message.clone();
     if !result.branch.is_empty() {
@@ -688,7 +851,7 @@ pub fn pull_workspace(
         });
     }
     let (cols, envs, globals) =
-        load_synced_tree_with_secrets(data_root, &clone, local_cols, local_envs, local_globals)?;
+        load_synced_tree_with_secrets(data_root, &clone, &known, local_cols, local_envs, local_globals)?;
     settings.cloud_sync.record_recent_repo();
     Ok(SyncedWorkspace {
         collections: cols,
@@ -745,6 +908,16 @@ pub fn push_workspace(
         };
     }
     let clone = settings.cloud_sync.resolved_clone_path(data_root);
+    if !is_git_repo(&clone) {
+        let msg = "first time with this repository — use Sync before Push".to_string();
+        settings.cloud_sync.last_status = msg.clone();
+        return SyncResult {
+            ok: false,
+            skipped: false,
+            message: msg,
+            branch: String::new(),
+        };
+    }
     if let Err(e) = ensure_clone(remote, &clone) {
         let msg = format!("cloud sync: {e}");
         settings.cloud_sync.last_status = msg.clone();
@@ -881,6 +1054,14 @@ mod multi_user_tests {
         }
     }
 
+    fn synced_col(name: &str) -> Collection {
+        Collection { local_only: false, ..Collection::new(name) }
+    }
+
+    fn synced_env(name: &str) -> Environment {
+        Environment { local_only: false, ..Environment::new(name) }
+    }
+
     fn new_sandbox() -> TestDir {
         static SEQ: AtomicUsize = AtomicUsize::new(0);
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
@@ -954,13 +1135,13 @@ mod multi_user_tests {
         init_bare(&remote, "main");
         let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
 
-        let mut col = Collection::new("API");
+        let mut col = synced_col("API");
         col.add_request(RequestDraft {
             name: "Health".into(),
             url: "https://example.com/health".into(),
             ..Default::default()
         });
-        let env = Environment::new("Development");
+        let env = synced_env("Development");
         let mut s = settings_for(&remote, &alice);
         let vars = VariableContext::default();
 
@@ -989,13 +1170,13 @@ mod multi_user_tests {
 
         let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "master");
         let mut s = settings_for(&remote, &alice);
-        let mut col = Collection::new("MasterCol");
+        let mut col = synced_col("MasterCol");
         col.add_request(RequestDraft {
             name: "Ping".into(),
             url: "https://example.com/ping".into(),
             ..Default::default()
         });
-        let env = Environment::new("Staging");
+        let env = synced_env("Staging");
         let synced = sync_environment(
             &sb.0,
             &mut s,
@@ -1023,15 +1204,15 @@ mod multi_user_tests {
         init_bare(&remote, "main");
         let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
 
-        let mut base_col = Collection::new("Shop");
+        let mut base_col = synced_col("Shop");
         let health = RequestDraft {
             name: "Health".into(),
             url: "https://example.com/health".into(),
             ..Default::default()
         };
         base_col.add_request(health.clone());
-        let dev = Environment::new("Development");
-        let prod = Environment::new("Production");
+        let dev = synced_env("Development");
+        let prod = synced_env("Production");
 
         let mut as_set = settings_for(&remote, &alice);
         let vars = VariableContext::default();
@@ -1105,10 +1286,165 @@ mod multi_user_tests {
         let rem = resolve_git_conflicts(&bob, &conflicts, false).unwrap();
         assert!(rem.is_empty(), "{rem:?}");
         let (reloaded, _, _) =
-            load_synced_tree_with_secrets(&sb.0, &bob, &[], &[], &HashMap::new()).unwrap();
+            load_synced_tree_with_secrets(&sb.0, &bob, &Default::default(), &[], &[], &HashMap::new()).unwrap();
         assert!(reloaded[0].find_request(health.id).is_some());
         assert!(reloaded[0].find_request(login_id).is_some());
         assert!(reloaded[0].find_request(orders_id).is_some());
+    }
+
+    /// A bare remote where a teammate already pushed collection "Team" and env "Development".
+    fn remote_with_team_data(sb: &TestDir) -> PathBuf {
+        let remote = sb.0.join("team-remote");
+        init_bare(&remote, "main");
+        let wt = init_user_wt(&sb.0, "Mate", "mate@example.com", &remote, "main");
+        let mut set = settings_for(&remote, &wt);
+        let r = sync_environment(
+            &sb.0,
+            &mut set,
+            &[synced_col("Team")],
+            &[synced_env("Development")],
+            "Development",
+            &VariableContext::default(),
+        )
+        .unwrap();
+        assert!(r.result.ok, "{}", r.result.message);
+        remote
+    }
+
+    fn names(ws: &SyncedWorkspace) -> (Vec<&str>, Vec<&str>) {
+        (
+            ws.collections.iter().map(|c| c.name.as_str()).collect(),
+            ws.environments.iter().map(|e| e.name.as_str()).collect(),
+        )
+    }
+
+    #[test]
+    fn enabling_sync_keeps_existing_collections() {
+        let sb = new_sandbox();
+        let remote = remote_with_team_data(&sb);
+        let empty = sb.0.join("empty-remote");
+        init_bare(&empty, "main");
+        let globals = HashMap::from([("region".to_string(), "eu".to_string())]);
+        let local: LoadedWorkspaceTree =
+            (vec![synced_col("Mine")], vec![synced_env("Development")], globals);
+
+        let mut set = settings_for(&empty, &sb.0.join("clone-empty"));
+        let ws = switch_git_workspace(&sb.0, &mut set, Some(&local)).unwrap();
+        assert_eq!(names(&ws), (vec!["Mine"], vec!["Development"]));
+        assert!(ws.collections[0].local_only && ws.environments[0].local_only);
+
+        let mut set = settings_for(&remote, &sb.0.join("clone-team"));
+        let ws = switch_git_workspace(&sb.0, &mut set, Some(&local)).unwrap();
+        assert_eq!(names(&ws), (vec!["Team", "Mine"], vec!["Development", "Development (local)"]));
+        assert_eq!(ws.globals.get("region").map(String::as_str), Some("eu"));
+
+        let mut set = settings_for(&remote, &sb.0.join("clone-pull"));
+        let ws = pull_workspace(&sb.0, &mut set, &local.0, &local.1, &local.2).unwrap();
+        assert_eq!(names(&ws).0, vec!["Team", "Mine"]);
+        // Still there on a later pull, which commits it to the clone.
+        let ws = pull_workspace(&sb.0, &mut set, &ws.collections, &ws.environments, &ws.globals).unwrap();
+        assert_eq!(names(&ws).0, vec!["Mine", "Team"]);
+        // A collection the repo had and a teammate removed does go away.
+        let mate = sb.0.join("Mate-wt");
+        fs::remove_dir_all(mate.join("collections")).unwrap();
+        for args in [&["add", "-A"][..], &["commit", "-m", "remove"], &["push", "origin", "HEAD"]] {
+            assert!(git(&mate, args).status.success());
+        }
+        let ws = pull_workspace(&sb.0, &mut set, &ws.collections, &ws.environments, &ws.globals).unwrap();
+        assert_eq!(names(&ws).0, vec!["Mine"]);
+    }
+
+    #[test]
+    fn first_sync_keeps_the_teams_collections() {
+        let sb = new_sandbox();
+        let remote = remote_with_team_data(&sb);
+        let clone = sb.0.join("clone-first");
+        let mut set = settings_for(&remote, &clone);
+        let (cols, envs) = (vec![Collection::new("Mine")], vec![Environment::new("QA")]);
+        let vars = VariableContext::default();
+
+        let push = push_workspace(&sb.0, &mut set, &cols, &envs, "QA", None, &vars);
+        assert!(!push.ok && !clone.exists(), "{}", push.message);
+
+        // The clone has no git identity of its own, so set one for the commit.
+        let cfg = git(&sb.0, &["config", "--global", "user.email"]);
+        if !cfg.status.success() {
+            return;
+        }
+        let ws = sync_environment(&sb.0, &mut set, &cols, &envs, "QA", &vars).unwrap();
+        assert!(ws.result.ok, "{}", ws.result.message);
+        let mut got = names(&ws).0;
+        got.sort();
+        assert_eq!(got, vec!["Mine", "Team"]);
+        // New items are local-only: neither reached the repo.
+        let (in_repo, repo_envs, _) = clone_contents(&clone);
+        assert_eq!(in_repo.len(), 1);
+        assert!(in_repo[0].name == "Team" && !in_repo[0].local_only);
+        assert!(!repo_envs.iter().any(|e| e.name == "QA"));
+
+        // Sharing "Mine" pushes it. Making "Team" local removes it from the repo but not here,
+        // even when a pull comes before the export.
+        let mut cols = ws.collections;
+        for c in &mut cols {
+            c.local_only = c.name == "Team";
+        }
+        let ws = pull_workspace(&sb.0, &mut set, &cols, &ws.environments, &ws.globals).unwrap();
+        assert!(ws.collections.iter().any(|c| c.name == "Team" && c.local_only));
+        let ws = sync_environment(&sb.0, &mut set, &ws.collections, &ws.environments, "QA", &vars).unwrap();
+        assert!(ws.result.ok, "{}", ws.result.message);
+        assert_eq!(ws.collections.len(), 2);
+        let (in_repo, ..) = clone_contents(&clone);
+        assert_eq!(in_repo.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["Mine"]);
+
+        // The repo gets another version of a collection that is local here: both are kept.
+        let mut local = ws.collections.iter().find(|c| c.name == "Mine").unwrap().clone();
+        local.local_only = true;
+        local.description = "edited here".into();
+        let mut set = settings_for(&remote, &sb.0.join("clone-again"));
+        let ws = pull_workspace(&sb.0, &mut set, &[local], &[], &HashMap::new()).unwrap();
+        assert_eq!(names(&ws).0, vec!["Mine", "Mine (local)"]);
+    }
+
+    #[test]
+    fn pull_keeps_edits_made_while_sync_was_off() {
+        let sb = new_sandbox();
+        let remote = remote_with_team_data(&sb);
+        let clone = sb.0.join("clone-off");
+        let mut set = settings_for(&remote, &clone);
+        let ws = pull_workspace(&sb.0, &mut set, &[], &[], &HashMap::new()).unwrap();
+        for (key, value) in [("user.name", "Me"), ("user.email", "me@example.com")] {
+            assert!(git(&clone, &["config", key, value]).status.success());
+        }
+
+        // Edited while sync was off, so nothing committed it.
+        let (mut cols, envs) = (ws.collections, ws.environments);
+        cols[0].description = "edited here".into();
+        // Meanwhile a teammate shares another collection.
+        let mut mate = settings_for(&remote, &sb.0.join("Mate-wt"));
+        let shared = [cols[0].clone(), synced_col("New")];
+        let shared = [Collection { description: String::new(), ..shared[0].clone() }, shared[1].clone()];
+        let vars = VariableContext::default();
+        let r = sync_environment(&sb.0, &mut mate, &shared, &envs, "Development", &vars).unwrap();
+        assert!(r.result.ok, "{}", r.result.message);
+
+        let ws = pull_workspace(&sb.0, &mut set, &cols, &envs, &ws.globals).unwrap();
+        assert!(ws.result.ok, "{}", ws.result.message);
+        let team = ws.collections.iter().find(|c| c.name == "Team").unwrap();
+        assert_eq!(team.description, "edited here");
+        assert!(ws.collections.iter().any(|c| c.name == "New"));
+
+        // An empty workspace pulls everything back instead of deleting it from the repo.
+        let ws = pull_workspace(&sb.0, &mut set, &[], &[], &HashMap::new()).unwrap();
+        assert_eq!((ws.collections.len(), ws.environments.len()), (2, 1));
+    }
+
+    #[test]
+    fn failed_first_clone_leaves_nothing_behind() {
+        let sb = new_sandbox();
+        let clone = sb.0.join("clone-bad");
+        let mut set = settings_for(&sb.0.join("no-such-remote"), &clone);
+        assert!(switch_git_workspace(&sb.0, &mut set, None).is_err());
+        assert!(!is_git_repo(&clone));
     }
 
     #[test]
@@ -1132,14 +1468,14 @@ mod multi_user_tests {
             is_file: true,
             content_type: None,
         };
-        let mut col = Collection::new("API");
+        let mut col = synced_col("API");
         col.add_request(RequestDraft {
             name: "Import".into(),
             body_mode: BodyMode::FormData,
             body_formdata: vec![file("assets/payloads/rules.csv"), file("assets/../vault.json")],
             ..Default::default()
         });
-        let env = Environment::new("Development");
+        let env = synced_env("Development");
         let vars = VariableContext::default();
         let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
         let mut alice_set = settings_for(&remote, &alice);
@@ -1309,7 +1645,7 @@ mod multi_user_tests {
         let _ = git(&wt, &["commit", "-m", "init"]);
 
         let mut settings = AppSettings::default();
-        let synced = link_folder(&sb.0, &mut settings, &wt).unwrap();
+        let synced = link_folder(&sb.0, &mut settings, &wt, None).unwrap();
         assert!(synced.result.ok);
         assert!(settings.cloud_sync.enabled);
         assert_eq!(settings.cloud_sync.remote_url, origin.to_str().unwrap());
@@ -1318,7 +1654,7 @@ mod multi_user_tests {
         let local_only = init_user_wt(&sb.0, "Solo", "solo@example.com", &origin, "main");
         let _ = git(&local_only, &["remote", "remove", "origin"]);
         let mut settings2 = AppSettings::default();
-        let _ = link_folder(&sb.0, &mut settings2, &local_only).unwrap();
+        let _ = link_folder(&sb.0, &mut settings2, &local_only, None).unwrap();
         assert!(settings2.cloud_sync.remote_url.is_empty());
         assert!(!settings2.cloud_sync.missing_remote(&sb.0));
 
@@ -1338,7 +1674,7 @@ mod multi_user_tests {
         init_bare(&remote, "main");
         let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
 
-        let mut col = Collection::new("SecCol");
+        let mut col = synced_col("SecCol");
         col.auth = AuthConfig {
             auth_type: AuthType::Oauth2,
             oauth2: crate::core::request::OAuth2Config {
@@ -1371,9 +1707,9 @@ mod multi_user_tests {
         col.add_request(req);
         col.environment_overrides.variables.push(KeyValue::new("env_token", "OV_SECRET_999"));
 
-        let mut dev_env = Environment::new("Development");
+        let mut dev_env = synced_env("Development");
         dev_env.values.push(EnvVar::new("api_token", "DEV_ENV_SECRET"));
-        let mut local_env = Environment::new("Local");
+        let mut local_env = synced_env("Local");
         local_env.values.push(EnvVar::new("myLocal", "ONLY_ON_MY_MACHINE"));
 
         let mut vars = VariableContext::default();
@@ -1457,7 +1793,7 @@ mod multi_user_tests {
         let wt = sb.0.join("rt");
         fs::create_dir_all(&wt).unwrap();
 
-        let mut col = Collection::new("MetaCol");
+        let mut col = synced_col("MetaCol");
         col.pinned_environment_id = Some(Uuid::new_v4());
         let mut f = Folder::new("Admin");
         f.description = "Admin endpoints".into();
@@ -1470,7 +1806,7 @@ mod multi_user_tests {
         let fid = f.id;
         col.add_folder(f);
 
-        let mut env = Environment::new("Staging");
+        let mut env = synced_env("Staging");
         env.values.push(EnvVar {
             key: "region".into(),
             initial_value: "us-east-1".into(),
@@ -1490,7 +1826,7 @@ mod multi_user_tests {
         .unwrap();
 
         let (cols, envs, _) =
-            load_synced_tree_with_secrets(&sb.0, &wt, &[col.clone()], &[env], &HashMap::new()).unwrap();
+            load_synced_tree_with_secrets(&sb.0, &wt, &Default::default(), &[col.clone()], &[env], &HashMap::new()).unwrap();
         let loaded_f = match &cols[0].items[0] {
             CollectionItem::Folder(folder) if folder.id == fid => folder,
             other => panic!("unexpected item: {other:?}"),
@@ -1511,7 +1847,7 @@ mod multi_user_tests {
         let wt = sb.0.join("slug-wt");
         fs::create_dir_all(&wt).unwrap();
 
-        let mut col = Collection::new("SlugTest");
+        let mut col = synced_col("SlugTest");
         let r1 = RequestDraft { name: "Get User".into(), url: "https://x.com/1".into(), ..Default::default() };
         let r2 = RequestDraft { name: "Get-User".into(), url: "https://x.com/2".into(), ..Default::default() };
         let r3 = RequestDraft { name: "Get_User".into(), url: "https://x.com/3".into(), ..Default::default() };
@@ -1617,13 +1953,13 @@ mod multi_user_tests {
 
         // Populate Repo A with AlphaCol, AlphaEnv, and alphaGlobal
         let wt_a = init_user_wt(&sb.0, "AliceA", "alice@example.com", &remote_a, "main");
-        let mut col_a = Collection::new("AlphaCol");
+        let mut col_a = synced_col("AlphaCol");
         col_a.add_request(RequestDraft {
             name: "AlphaOnly".into(),
             url: "https://alpha.example.com/v1".into(),
             ..Default::default()
         });
-        let env_a = Environment::new("AlphaEnv");
+        let env_a = synced_env("AlphaEnv");
         let mut vars_a = VariableContext::default();
         vars_a.global.insert("alphaGlobal".into(), "A1".into());
         let mut settings = settings_for(&remote_a, &wt_a);
@@ -1636,13 +1972,13 @@ mod multi_user_tests {
 
         // Populate Repo B with BetaCol, BetaEnv, and betaGlobal
         let wt_b = init_user_wt(&sb.0, "AliceB", "alice@example.com", &remote_b, "main");
-        let mut col_b = Collection::new("BetaCol");
+        let mut col_b = synced_col("BetaCol");
         col_b.add_request(RequestDraft {
             name: "BetaOnly".into(),
             url: "https://beta.example.com/v2".into(),
             ..Default::default()
         });
-        let env_b = Environment::new("BetaEnv");
+        let env_b = synced_env("BetaEnv");
         let mut vars_b = VariableContext::default();
         vars_b.global.insert("betaGlobal".into(), "B2".into());
         let mut settings_b_seed = settings_for(&remote_b, &wt_b);
@@ -1660,7 +1996,7 @@ mod multi_user_tests {
         // Now user switches `settings` from Repo A -> Repo B: must load ONLY Repo B's files
         settings.cloud_sync.remote_url = remote_b.to_str().unwrap().to_string();
         settings.cloud_sync.clone_path = wt_b.to_str().unwrap().to_string();
-        let switched_b = switch_git_workspace(&sb.0, &mut settings).unwrap();
+        let switched_b = switch_git_workspace(&sb.0, &mut settings, None).unwrap();
         assert!(switched_b.result.ok, "{}", switched_b.result.message);
         assert_eq!(switched_b.collections.len(), 1);
         assert_eq!(switched_b.collections[0].name, "BetaCol");
@@ -1673,7 +2009,7 @@ mod multi_user_tests {
         let wt_c = init_user_wt(&sb.0, "AliceC", "alice@example.com", &remote_c, "main");
         settings.cloud_sync.remote_url = remote_c.to_str().unwrap().to_string();
         settings.cloud_sync.clone_path = wt_c.to_str().unwrap().to_string();
-        let switched_c = switch_git_workspace(&sb.0, &mut settings).unwrap();
+        let switched_c = switch_git_workspace(&sb.0, &mut settings, None).unwrap();
         assert!(switched_c.result.ok, "{}", switched_c.result.message);
         assert!(switched_c.collections.is_empty(), "empty repo must have 0 collections");
         assert!(switched_c.environments.is_empty(), "empty repo must have 0 environments");

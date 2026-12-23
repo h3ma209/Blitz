@@ -226,6 +226,10 @@ pub struct WorkbenchState {
     pub team_syncing: Signal<bool>,
     pub pending_delete: Signal<Option<PendingDelete>>,
     pub pending_batch_move: Signal<Option<Vec<Uuid>>>,
+    /// Collection or environment waiting for the user to confirm sharing it, or to stop sharing it.
+    pub pending_share_change: Signal<Option<Uuid>>,
+    /// Git action waiting for the user to turn sync on.
+    pub pending_sync_on: Signal<Option<super::cloud::CloudAction>>,
     pub pending_close_tab: Signal<Option<PendingCloseTab>>,
     pub pending_git_switch: Signal<Option<(AppSettings, String)>>,
     pub pending_workspace_switch: Signal<Option<PendingWorkspaceSwitch>>,
@@ -346,6 +350,8 @@ impl WorkbenchState {
             team_syncing: use_signal(|| false),
             pending_delete: use_signal(|| None::<PendingDelete>),
             pending_batch_move: use_signal(|| None::<Vec<Uuid>>),
+            pending_share_change: use_signal(|| None::<Uuid>),
+            pending_sync_on: use_signal(|| None::<super::cloud::CloudAction>),
             pending_close_tab: use_signal(|| None::<PendingCloseTab>),
             pending_git_switch: use_signal(|| None::<(AppSettings, String)>),
             pending_workspace_switch: use_signal(|| None::<PendingWorkspaceSwitch>),
@@ -555,6 +561,8 @@ impl WorkbenchState {
             || !(self.new_mcp_tools_modal)().is_empty()
             || (self.pending_delete)().is_some()
             || (self.pending_batch_move)().is_some()
+            || (self.pending_share_change)().is_some()
+            || (self.pending_sync_on)().is_some()
             || (self.pending_close_tab)().is_some()
             || ((self.show_update_modal)() && (self.available_update)().is_some())
     }
@@ -591,6 +599,14 @@ impl WorkbenchState {
         }
         if (self.pending_batch_move)().is_some() {
             self.pending_batch_move.set(None);
+            return true;
+        }
+        if (self.pending_sync_on)().is_some() {
+            self.pending_sync_on.set(None);
+            return true;
+        }
+        if (self.pending_share_change)().is_some() {
+            self.pending_share_change.set(None);
             return true;
         }
         if (self.pending_close_tab)().is_some() {
@@ -789,8 +805,60 @@ impl WorkbenchState {
         self.perf_running.set(false);
     }
 
+    /// Mark the collection or environment `id` as shared through Git, or as kept on this machine.
+    /// It counts as unpushed until a sync or push succeeds.
+    pub fn set_local_only(&mut self, id: Uuid, local_only: bool) {
+        self.collections.with_mut(|cols| {
+            if let Some(c) = cols.iter_mut().find(|c| c.id == id) {
+                c.local_only = local_only;
+            }
+        });
+        self.environments.with_mut(|envs| {
+            if let Some(e) = envs.iter_mut().find(|e| e.id == id) {
+                e.local_only = local_only;
+            }
+        });
+        self.app_settings.with_mut(|s| {
+            let unpushed = &mut s.cloud_sync.unpushed;
+            if !unpushed.contains(&id) {
+                unpushed.push(id);
+            }
+        });
+        self.persist();
+    }
+
+    /// The moves in `ids` reached the repository.
+    pub fn clear_unpushed(&mut self, ids: &[Uuid]) {
+        if !ids.is_empty() {
+            self.app_settings.with_mut(|s| s.cloud_sync.unpushed.retain(|id| !ids.contains(id)));
+            self.persist_local();
+        }
+    }
+
+    /// Save the workspace and copy it to `backups/` before a Git switch replaces it.
+    pub fn backup_before_git_switch(&mut self) -> Result<(), String> {
+        if (self.collections)().is_empty() {
+            return Ok(());
+        }
+        self.write_snapshot(false, true);
+        let status = (self.status_msg)();
+        if status.starts_with("save error") {
+            return Err(status);
+        }
+        let dir = JsonStore::open_path(&(self.data_root)())
+            .and_then(|store| store.backup())
+            .map_err(|e| e.to_string())?;
+        self.log_cloud(format!("☁ [Cloud] Workspace backed up to {}", dir.display()));
+        Ok(())
+    }
+
+    /// Trashed items belong to no repository after a switch: restored, they stay on this machine.
+    pub fn detach_trash(&mut self) {
+        self.trash.with_mut(|t| t.iter_mut().for_each(|c| c.local_only = true));
+    }
+
     /// Completely wipe all collections, open tabs, active draft, responses, environments,
-    /// globals, trash, history, and transient state from the previous Git repository.
+    /// globals, history, and transient state from the previous Git repository. The trash stays.
     pub fn reset_for_git_switch(&mut self) {
         self.abandon_background_runs();
         self.cleanup_closed_tabs(&[], None);
@@ -805,7 +873,6 @@ impl WorkbenchState {
         self.prev_responses.set(HashMap::new());
         self.protocol_log.set(Vec::new());
         self.protocol_logs.set(HashMap::new());
-        self.trash.set(Vec::new());
         self.history.set(Vec::new());
         self.team_activity.set(TeamActivity::default());
         self.conflict_state.set(None);
@@ -854,7 +921,6 @@ impl WorkbenchState {
         self.prev_responses.set(HashMap::new());
         self.protocol_log.set(Vec::new());
         self.protocol_logs.set(HashMap::new());
-        self.trash.set(Vec::new());
 
         let first_col_id = cols.first().map(|c| c.id);
         let col_vars = cols
@@ -972,6 +1038,10 @@ impl WorkbenchState {
                 cur.filter(|id| envs.iter().any(|e| e.id == *id))
             })
             .or_else(|| {
+                // "No Environment" was picked on purpose: keep it.
+                if (self.active_env_id)().is_none() && !(self.environments)().is_empty() {
+                    return None;
+                }
                 envs.iter()
                     .find(|e| !e.name.trim().eq_ignore_ascii_case("Local"))
                     .or_else(|| envs.first())
