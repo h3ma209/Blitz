@@ -17,6 +17,7 @@ pub mod cookies;
 pub mod diagnose;
 pub mod digest;
 pub mod doc_gen;
+pub mod dynamic_vars;
 pub mod env_diff;
 pub mod environment;
 pub mod graphql_schema;
