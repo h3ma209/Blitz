@@ -24,8 +24,46 @@ pub fn ensure_assets_dir(workspace_root: &Path, subfolder: Option<&str>) -> std:
 }
 
 fn same_contents(a: &Path, b: &Path) -> bool {
-    let len = |p: &Path| fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
-    len(a).is_some() && len(a) == len(b) && fs::read(a).ok() == fs::read(b).ok()
+    use std::io::Read;
+    let file_len = |p: &Path| {
+        fs::symlink_metadata(p)
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+    };
+    let (Some(la), Some(lb)) = (file_len(a), file_len(b)) else {
+        return false;
+    };
+    if la != lb {
+        return false;
+    }
+    let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else {
+        return false;
+    };
+    let read_chunk = |f: &mut fs::File, buf: &mut [u8]| -> Option<usize> {
+        let mut total = 0;
+        while total < buf.len() {
+            match f.read(&mut buf[total..]) {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(_) => return None,
+            }
+        }
+        Some(total)
+    };
+    let mut ba = vec![0u8; 64 * 1024];
+    let mut bb = vec![0u8; 64 * 1024];
+    loop {
+        let (Some(na), Some(nb)) = (read_chunk(&mut fa, &mut ba), read_chunk(&mut fb, &mut bb)) else {
+            return false;
+        };
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
 }
 
 /// First of `name.ext`, `name-1.ext`, `name-2.ext`… (counting from `first`) in `dir`
@@ -141,7 +179,7 @@ pub fn import_assets(clone: &Path, data_root: &Path) -> Result<(), String> {
             if kind.is_dir() {
                 walk(&src, &dest)?;
             } else if kind.is_file() && !same_contents(&src, &dest) {
-                if dest.is_file() {
+                if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file()) {
                     let kept = free_or_same_path(to, Path::new(&entry.file_name()), &dest, 1);
                     if !kept.exists() {
                         fs::copy(&dest, kept)?;
