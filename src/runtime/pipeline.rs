@@ -52,7 +52,7 @@ pub type SendResult = Result<ResponseView, SendError>;
 pub const MAX_RESPONSE_BODY_BYTES: u64 = 50 * 1024 * 1024;
 
 /// reqwest `Display` for Kind::Builder is just `"builder error"` — chain sources.
-fn format_reqwest_error(e: &reqwest::Error) -> String {
+fn format_reqwest_error(e: &(dyn StdError + 'static)) -> String {
     let mut parts = Vec::new();
     let mut cur: Option<&dyn StdError> = Some(e);
     while let Some(err) = cur {
@@ -67,6 +67,14 @@ fn format_reqwest_error(e: &reqwest::Error) -> String {
 
 fn map_reqwest(e: reqwest::Error) -> SendError {
     SendError::Http(format_reqwest_error(&e))
+}
+
+/// The compressed body ended early while the connection itself was fine. Postman and browsers
+/// show what could be decoded, so callers do the same.
+fn is_truncated_compression(e: &std::io::Error) -> bool {
+    e.source()
+        .and_then(|s| s.downcast_ref::<std::io::Error>())
+        .is_some_and(|s| s.kind() == std::io::ErrorKind::UnexpectedEof)
 }
 
 /// Reject unresolved `{{vars}}` / non-http(s) URLs before reqwest (avoids opaque builder error).
@@ -115,6 +123,15 @@ fn ensure_absolute_http_url(url: &str, raw_before_resolve: &str) -> Result<(), S
     Ok(())
 }
 
+/// What actually went out on the wire. Filled just before sending, so callers can still show it
+/// when the send ends in a [`SendError`].
+#[derive(Debug, Default, Clone)]
+pub struct SentRequest {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<String>,
+}
+
 /// Optional inputs for a send (collection auth, cookies, secrets, app settings).
 #[derive(Default)]
 pub struct SendOptions<'a> {
@@ -138,6 +155,8 @@ pub struct SendOptions<'a> {
     pub cancel: Option<Arc<AtomicBool>>,
     /// Optional workspace root for resolving relative assets paths (e.g. assets/payloads/file.pdf).
     pub workspace_root: Option<&'a std::path::Path>,
+    /// Receives the resolved request once it is about to be sent.
+    pub sent: Option<&'a mut SentRequest>,
 }
 
 fn is_cancelled(cancel: &Option<Arc<AtomicBool>>) -> bool {
@@ -1307,6 +1326,14 @@ pub fn send_request_with_options(
         None
     };
 
+    if let Some(sent) = opts.sent.as_deref_mut() {
+        *sent = SentRequest {
+            url: url.clone(),
+            headers: sent_headers.clone(),
+            body: sent_body.clone(),
+        };
+    }
+
     console.push(format!("→ {} {}", resolved.method.as_str(), url));
 
     let attach_body = |builder: reqwest::blocking::RequestBuilder,
@@ -1383,6 +1410,9 @@ pub fn send_request_with_options(
                     )
                 })
                 .collect();
+            if let Some(sent) = opts.sent.as_deref_mut() {
+                sent.headers = sent_headers.clone();
+            }
 
             let builder = client.request(method, &url).headers(headers2);
             let builder =
@@ -1421,20 +1451,30 @@ pub fn send_request_with_options(
         }
     }
 
-    let (raw_bytes, truncated) = blocking_http_cancelable(&opts.cancel, move || {
+    let (raw_bytes, truncated, incomplete) = blocking_http_cancelable(&opts.cancel, move || {
         use std::io::Read;
         let mut buf = Vec::new();
         let mut reader = response.take(MAX_RESPONSE_BODY_BYTES + 1);
+        let mut incomplete = false;
         if let Err(e) = reader.read_to_end(&mut buf) {
-            return Ok(Err(format!("response body read failed: {e}")));
+            incomplete = is_truncated_compression(&e);
+            if !incomplete {
+                return Ok(Err(format!(
+                    "got HTTP {status}, but reading the response body failed: {}",
+                    format_reqwest_error(&e)
+                )));
+            }
         }
         let is_truncated = buf.len() as u64 > MAX_RESPONSE_BODY_BYTES;
         if is_truncated {
             buf.truncate(MAX_RESPONSE_BODY_BYTES as usize);
         }
-        Ok(Ok((buf, is_truncated)))
+        Ok(Ok((buf, is_truncated, incomplete)))
     })?
     .map_err(SendError::Http)?;
+    if incomplete {
+        console.push("⚠️ The compressed response body ended early — it may be incomplete".into());
+    }
     if truncated {
         log.push(format!(
             "response: payload exceeded {} MB limit — truncated",
@@ -1755,6 +1795,62 @@ mod tests {
             msg.contains("relative URL") || msg.contains("without a base"),
             "{msg}"
         );
+    }
+
+    #[test]
+    fn body_read_error_names_status_and_cause() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            // Promises 50 bytes, sends 7, then closes.
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"a\":1}").unwrap();
+        });
+        // The error still comes with what was sent: variables filled in, Auth tab applied.
+        let mut draft = RequestDraft { url: "{{base}}".into(), ..Default::default() };
+        draft.auth.auth_type = AuthType::Bearer;
+        draft.auth.token = "{{tok}}".into();
+        let mut ctx = VariableContext::default();
+        ctx.global.insert("base".into(), url.clone());
+        ctx.global.insert("tok".into(), "fresh".into());
+        let mut sent = SentRequest::default();
+        let opts = SendOptions { sent: Some(&mut sent), ..Default::default() };
+        let err = send_request_with_options(&draft, &mut ctx, opts).unwrap_err();
+        server.join().unwrap();
+        assert_eq!(sent.url, url);
+        assert!(sent.headers.contains(&("authorization".into(), "Bearer fresh".into())), "{sent:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("HTTP 200"), "{msg}");
+        assert!(msg.contains("end of file"), "{msg}");
+    }
+
+    #[test]
+    fn truncated_gzip_body_keeps_the_response() {
+        use std::io::{Read, Write};
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(b"{\"error\":\"Unauthorized\"}").unwrap();
+        let gz = gz.finish().unwrap();
+        let cut = gz[..gz.len() - 8].to_vec();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            let head = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+                cut.len()
+            );
+            sock.write_all(head.as_bytes()).unwrap();
+            sock.write_all(&cut).unwrap();
+        });
+        let draft = RequestDraft { url, ..Default::default() };
+        let mut ctx = VariableContext::default();
+        let out = send_request_with_options(&draft, &mut ctx, SendOptions::default()).unwrap();
+        server.join().unwrap();
+        assert_eq!(out.status, 401);
+        assert!(out.body.contains("Unauthorized"), "{}", out.body);
     }
 
     #[test]

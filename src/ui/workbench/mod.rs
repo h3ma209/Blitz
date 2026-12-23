@@ -27,7 +27,7 @@ use crate::core::{
     RequestProtocol, ResponseView, SavedExample, UiSettings, VarResolveScope, HISTORY_MAX,
     default_zoom_percent,
 };
-use crate::runtime::{send_request_with_options, SendError, SendOptions};
+use crate::runtime::{send_request_with_options, SendError, SendOptions, SentRequest};
 use crate::storage::json_store::WindowGeometry;
 use crate::storage::JsonStore;
 use crate::ui::console_panel::ConsolePanel;
@@ -1444,10 +1444,6 @@ pub fn Workbench() -> Element {
         response.set(None);
         status_msg.set(String::new());
 
-        let mut lines = console_lines();
-        push_console(&mut lines, ConsoleLine::network(format!("→ [{}] {}", req.method, req.url)));
-        console_lines.set(lines);
-
         let mut ctx = vars();
         if let Some(col_id) = active_collection_id() {
             if let Some(col) = collections().iter().find(|c| c.id == col_id) {
@@ -1475,6 +1471,17 @@ pub fn Workbench() -> Element {
             ctx.environment.clear();
             ctx.local.remove("environment");
         }
+
+        // `{{$guid}}` and friends change on every read, so a preview would show the wrong value.
+        let shown_url = if req.url.contains("{{$") {
+            req.url.clone()
+        } else {
+            ctx.resolve_string(&req.url)
+        };
+        let mut lines = console_lines();
+        push_console(&mut lines, ConsoleLine::network(format!("→ [{}] {}", req.method, shown_url)));
+        console_lines.set(lines);
+
         let cols_snapshot = collections();
         let ancestor_resolved = resolve_ancestor_auth(&cols_snapshot, req.id);
         let col_auth = active_collection_id().and_then(|id| {
@@ -1513,6 +1520,7 @@ pub fn Workbench() -> Element {
                 } else {
                     None
                 };
+                let mut sent = SentRequest::default();
                 let mut opts = SendOptions {
                     secrets_store: None,
                     collection_auth: col_auth.as_ref(),
@@ -1520,13 +1528,14 @@ pub fn Workbench() -> Element {
                     app_settings: Some(&settings),
                     cancel: Some(cancel_flag),
                     workspace_root: ws_path,
+                    sent: Some(&mut sent),
                     ..Default::default()
                 };
                 if let Some((auth, ref label)) = ancestor_ref {
                     opts.ancestor_auth = Some((auth, label.as_str()));
                 }
                 let send = send_request_with_options(&req, &mut ctx, opts);
-                (send, jar, ctx)
+                (send, jar, ctx, sent)
             })
             .await;
 
@@ -1535,8 +1544,8 @@ pub fn Workbench() -> Element {
             }
 
             let (view, new_jar, new_ctx, cancelled) = match result {
-                Ok((Ok(view), jar, ctx)) => (view, jar, ctx, false),
-                Ok((Err(SendError::Cancelled), jar, ctx)) => (
+                Ok((Ok(view), jar, ctx, _)) => (view, jar, ctx, false),
+                Ok((Err(SendError::Cancelled), jar, ctx, _)) => (
                     ResponseView {
                         status: 0,
                         status_text: "CANCELLED".into(),
@@ -1558,8 +1567,13 @@ pub fn Workbench() -> Element {
                     ctx,
                     true,
                 ),
-                Ok((Err(e), jar, ctx)) => (
-                    ResponseView::error(e.to_string(), vec!["pipeline failed".into()]),
+                Ok((Err(e), jar, ctx, sent)) => (
+                    ResponseView {
+                        resolved_url: sent.url,
+                        sent_headers: sent.headers,
+                        sent_body: sent.body,
+                        ..ResponseView::error(e.to_string(), vec!["pipeline failed".into()])
+                    },
                     jar,
                     ctx,
                     false,
@@ -1610,6 +1624,11 @@ pub fn Workbench() -> Element {
             }
 
             let mut lines = console_lines();
+            let display_url = if view.resolved_url.is_empty() {
+                &req_url
+            } else {
+                &view.resolved_url
+            };
             let is_error_response = view.error.is_some() || view.status >= 400;
             if cancelled {
                 push_console(
@@ -1619,14 +1638,9 @@ pub fn Workbench() -> Element {
             } else if let Some(err) = &view.error {
                 push_console(
                     &mut lines,
-                    ConsoleLine::error(format!("✕ [{req_method}] {req_url} failed: {err}")),
+                    ConsoleLine::error(format!("✕ [{req_method}] {display_url} failed: {err}")),
                 );
             } else {
-                let display_url = if view.resolved_url.is_empty() {
-                    &req_url
-                } else {
-                    &view.resolved_url
-                };
                 let line_fn = if view.status >= 400 {
                     ConsoleLine::error
                 } else {
