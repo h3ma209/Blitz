@@ -3850,6 +3850,7 @@ pub fn Workbench() -> Element {
                                 let cur_cols = collections();
                                 let cur_envs = environments();
                                 let cur_globals = vars().global;
+                                let root = data_root();
                                 let mut st_res = st;
                                 spawn(async move {
                                     let res = tokio::task::spawn_blocking(move || {
@@ -3858,6 +3859,7 @@ pub fn Workbench() -> Element {
                                         let rebasing = is_rebase_in_progress(&clone_path);
                                         if remaining.is_empty() && !rebasing {
                                             let loaded = load_synced_tree_with_secrets(
+                                                std::path::Path::new(&root),
                                                 &clone_path,
                                                 &cur_cols,
                                                 &cur_envs,

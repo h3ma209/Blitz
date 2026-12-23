@@ -5,6 +5,7 @@
 //! .blitz/project.json
 //! collections/<slug>/collection.json + folders/ + requests/
 //! environments/<env>.environment.json   # secrets redacted
+//! assets/                               # uploaded files that requests use
 //! .gitignore / README.md
 //! ```
 //!
@@ -38,6 +39,7 @@ pub use tree::{
 use std::collections::HashMap;
 use std::path::Path;
 
+use super::assets::{export_used_assets, import_assets};
 use super::{AppSettings, Collection, Environment, VariableContext};
 
 /// Result of a pull / sync / link operation including merged local secrets & globals.
@@ -78,7 +80,9 @@ pub type LoadedWorkspaceTree = (Vec<Collection>, Vec<Environment>, HashMap<Strin
 
 /// Import the Git workspace tree & globals and restore all local secret credentials,
 /// secret variables, machine-local metadata, and the local-only `"Local"` environment.
+/// Uploaded files in the clone are copied into `data_root`.
 pub fn load_synced_tree_with_secrets(
+    data_root: &Path,
     clone: &Path,
     local_cols: &[Collection],
     local_envs: &[Environment],
@@ -90,6 +94,7 @@ pub fn load_synced_tree_with_secrets(
     preserve_local_environment(&mut envs, local_envs);
     let mut globals = import_workspace_globals(clone);
     merge_global_secrets(&mut globals, local_globals);
+    import_assets(clone, data_root)?;
     Ok((cols, envs, globals))
 }
 
@@ -158,6 +163,7 @@ pub fn switch_git_workspace(
 
     let (cols, envs) = import_workspace_tree(&clone).map_err(|e| e.to_string())?;
     let globals = import_workspace_globals(&clone);
+    import_assets(&clone, data_root)?;
     let branch = default_branch(&clone);
     let status = status_detail(&clone)
         .map(|s| {
@@ -190,6 +196,7 @@ pub fn switch_git_workspace(
 }
 
 fn export_to_clone(
+    data_root: &Path,
     clone: &Path,
     remote: &str,
     active_env_name: &str,
@@ -210,7 +217,8 @@ fn export_to_clone(
         environments,
         variables,
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    export_used_assets(data_root, clone, collections)
 }
 
 /// On Save: export tree → `git add` → **commit only** (never push).
@@ -297,6 +305,7 @@ pub fn sync_on_save(
     }
 
     if let Err(e) = export_to_clone(
+        data_root,
         &clone,
         remote,
         active_env_name,
@@ -418,6 +427,7 @@ pub fn sync_environment(
         }
     } else {
         export_to_clone(
+            data_root,
             &clone,
             &remote,
             env_name,
@@ -462,7 +472,7 @@ pub fn sync_environment(
     }
 
     let (cols, envs, globals) =
-        load_synced_tree_with_secrets(&clone, collections, environments, &variables.global)?;
+        load_synced_tree_with_secrets(data_root, &clone, collections, environments, &variables.global)?;
 
     let push = push_only(&clone).map_err(|e| e.to_string())?;
     let status = status_detail(&clone)
@@ -558,9 +568,9 @@ pub fn link_folder(
     settings.cloud_sync.enabled = true;
     settings.cloud_sync.clone_path = folder.display().to_string();
     settings.cloud_sync.remote_url = read_origin_url(folder).unwrap_or_default();
-    let _ = data_root; // link uses absolute folder; data_root unused
     let (cols, envs) = import_workspace_tree(folder).unwrap_or_default();
     let globals = import_workspace_globals(folder);
+    import_assets(folder, data_root)?;
     let status = status_detail(folder)
         .map(|s| {
             settings.cloud_sync.last_branch = s.branch.clone();
@@ -678,7 +688,7 @@ pub fn pull_workspace(
         });
     }
     let (cols, envs, globals) =
-        load_synced_tree_with_secrets(&clone, local_cols, local_envs, local_globals)?;
+        load_synced_tree_with_secrets(data_root, &clone, local_cols, local_envs, local_globals)?;
     settings.cloud_sync.record_recent_repo();
     Ok(SyncedWorkspace {
         collections: cols,
@@ -768,6 +778,7 @@ pub fn push_workspace(
         };
     }
     if let Err(e) = export_to_clone(
+        data_root,
         &clone,
         remote,
         active_env_name,
@@ -1094,10 +1105,58 @@ mod multi_user_tests {
         let rem = resolve_git_conflicts(&bob, &conflicts, false).unwrap();
         assert!(rem.is_empty(), "{rem:?}");
         let (reloaded, _, _) =
-            load_synced_tree_with_secrets(&bob, &[], &[], &HashMap::new()).unwrap();
+            load_synced_tree_with_secrets(&sb.0, &bob, &[], &[], &HashMap::new()).unwrap();
         assert!(reloaded[0].find_request(health.id).is_some());
         assert!(reloaded[0].find_request(login_id).is_some());
         assert!(reloaded[0].find_request(orders_id).is_some());
+    }
+
+    #[test]
+    fn uploaded_files_reach_the_teammate() {
+        use crate::core::request::{BodyMode, FormDataField};
+        let sb = new_sandbox();
+        let remote = sb.0.join("files-remote");
+        init_bare(&remote, "main");
+        let (alice_data, bob_data) = (sb.0.join("alice-data"), sb.0.join("bob-data"));
+        for (dir, text) in [(&alice_data, "from alice"), (&bob_data, "bob's own")] {
+            fs::create_dir_all(dir.join("assets/payloads")).unwrap();
+            fs::write(dir.join("assets/payloads/rules.csv"), text).unwrap();
+        }
+        fs::write(alice_data.join("assets/payloads/unused.csv"), "private").unwrap();
+        fs::write(alice_data.join("vault.json"), "secret").unwrap();
+
+        let file = |value: &str| FormDataField {
+            key: "file".into(),
+            value: value.into(),
+            enabled: true,
+            is_file: true,
+            content_type: None,
+        };
+        let mut col = Collection::new("API");
+        col.add_request(RequestDraft {
+            name: "Import".into(),
+            body_mode: BodyMode::FormData,
+            body_formdata: vec![file("assets/payloads/rules.csv"), file("assets/../vault.json")],
+            ..Default::default()
+        });
+        let env = Environment::new("Development");
+        let vars = VariableContext::default();
+        let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
+        let mut alice_set = settings_for(&remote, &alice);
+        let synced =
+            sync_environment(&alice_data, &mut alice_set, &[col], &[env], "Development", &vars)
+                .unwrap();
+        assert!(synced.result.ok, "{}", synced.result.message);
+        assert!(!alice.join("assets/payloads/unused.csv").exists());
+        assert!(!alice.join("vault.json").exists());
+
+        let bob = init_user_wt(&sb.0, "Bob", "bob@example.com", &remote, "main");
+        let mut bob_set = settings_for(&remote, &bob);
+        let pulled = pull_workspace(&bob_data, &mut bob_set, &[], &[], &HashMap::new()).unwrap();
+        assert!(pulled.result.ok, "{}", pulled.result.message);
+        let read = |name: &str| fs::read_to_string(bob_data.join("assets/payloads").join(name)).unwrap();
+        assert_eq!(read("rules.csv"), "from alice");
+        assert_eq!(read("rules-1.csv"), "bob's own", "the local file is kept");
     }
 
     #[test]
@@ -1431,7 +1490,7 @@ mod multi_user_tests {
         .unwrap();
 
         let (cols, envs, _) =
-            load_synced_tree_with_secrets(&wt, &[col.clone()], &[env], &HashMap::new()).unwrap();
+            load_synced_tree_with_secrets(&sb.0, &wt, &[col.clone()], &[env], &HashMap::new()).unwrap();
         let loaded_f = match &cols[0].items[0] {
             CollectionItem::Folder(folder) if folder.id == fid => folder,
             other => panic!("unexpected item: {other:?}"),
