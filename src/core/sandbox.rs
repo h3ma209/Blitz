@@ -168,9 +168,10 @@ pub fn run_js_sandbox_ex(
     let bridge = build_bridge_json(ctx, response, extras);
     let bridge_json = serde_json::to_string(&bridge).unwrap_or_else(|_| "{}".into());
 
+    let schema_check = super::assertions::SCHEMA_CHECK_JS;
     let prelude = format!(
         r##"
-var __np = {bridge_json};
+{schema_check}var __np = {bridge_json};
 var console = {{
   log: function() {{ __np.logs.push(__np_fmtArgs(arguments)); }},
   warn: function() {{ __np.logs.push("[warn] " + __np_fmtArgs(arguments)); }},
@@ -383,19 +384,73 @@ function __np_makeExpect(actual, flags) {{
     }}
   }}
   function withFlag(patch) {{
-    var nf = {{
-      neg: patch.neg !== undefined ? patch.neg : flags.neg,
-      deep: patch.deep !== undefined ? patch.deep : flags.deep,
-      nested: patch.nested !== undefined ? patch.nested : flags.nested,
-      allKeys: patch.allKeys !== undefined ? patch.allKeys : flags.allKeys,
-      anyKeys: patch.anyKeys !== undefined ? patch.anyKeys : flags.anyKeys
+    return __np_makeExpect(actual, Object.assign({{}}, flags, patch));
+  }}
+  // Callable that also continues the chain, e.g. `an("array")` and `an.instanceof(Array)`.
+  function chainable(f, proto) {{
+    delete f.length;
+    delete f.name;
+    return Object.setPrototypeOf(f, proto);
+  }}
+  function resp() {{
+    if (actual !== pm.response) fail("expected blitz.response but got " + __np_typeOf(actual));
+    return pm.response;
+  }}
+  function statusClass(n) {{
+    var c = resp().code;
+    check(Math.floor(c / 100) === n, "expected " + n + "xx status got " + c, "expected status not " + n + "xx");
+    return api;
+  }}
+  function statusIs(n) {{
+    var c = resp().code;
+    check(c === n, "expected " + n + " got " + c, "expected status not " + n);
+    return api;
+  }}
+  function parsedBody() {{
+    try {{ return {{ value: pm.response.json() }}; }} catch (e) {{ return {{ error: e.message }}; }}
+  }}
+  var delta = null;
+  function changes(behavior, subject, prop) {{
+    if (typeof actual !== "function") fail("expected a function but got " + __np_typeOf(actual));
+    function read() {{ return prop === undefined || prop === null ? subject() : subject[prop]; }}
+    var name = prop === undefined || prop === null ? "value" : "." + prop;
+    var before = read();
+    if (behavior !== "change" && typeof before !== "number") fail("expected " + name + " to be a number");
+    actual();
+    var diff = read() - before;
+    var ok = behavior === "change" ? read() !== before : behavior === "increase" ? diff > 0 : diff < 0;
+    delta = {{ behavior: behavior, name: name, diff: diff }};
+    check(ok, "expected " + name + " to " + behavior, "expected " + name + " not to " + behavior);
+    return api;
+  }}
+  // `length(3)`, `length.above(3)`, `lengthOf.at.least(3)`, `responseTime.below(200)`
+  function numberChain(label, num) {{
+    var f = function(n) {{
+      if (arguments.length === 0) check(num !== undefined, "expected a " + label, "expected no " + label);
+      else check(num === Number(n), "expected " + label + " " + n + " but got " + num, "expected " + label + " not " + n);
+      return api;
     }};
-    return __np_makeExpect(actual, nf);
+    ["above", "greaterThan", "gt", "below", "lessThan", "lt", "least", "greaterThanOrEqual", "gte", "most", "lessThanOrEqual", "lte", "within"].forEach(function(k) {{
+      f[k] = function() {{
+        if (num === undefined) fail("expected a value with a " + label + " but got " + actual);
+        var e = __np_makeExpect(num, flags);
+        e[k].apply(e, arguments);
+        return api;
+      }};
+    }});
+    ["of", "at", "be", "is", "that", "which"].forEach(function(k) {{ f[k] = f; }});
+    return f;
+  }}
+  function lengthChain() {{
+    return numberChain("length", actual != null ? actual.length : undefined);
   }}
   var api = {{
     get to() {{ return api; }},
     get be() {{ return api; }},
     get have() {{ return api; }},
+    get has() {{ return api; }},
+    get been() {{ return api; }},
+    get also() {{ return api; }},
     get and() {{ return __np_makeExpect(actual, {{ neg: false, deep: false, nested: false, allKeys: true, anyKeys: false }}); }},
     get is() {{ return api; }},
     get that() {{ return api; }},
@@ -410,6 +465,9 @@ function __np_makeExpect(actual, flags) {{
     get not() {{ return withFlag({{ neg: !flags.neg }}); }},
     get deep() {{ return withFlag({{ deep: true }}); }},
     get nested() {{ return withFlag({{ nested: true }}); }},
+    get own() {{ return withFlag({{ own: true }}); }},
+    get ordered() {{ return withFlag({{ ordered: true }}); }},
+    get itself() {{ return withFlag({{ itself: true }}); }},
     get all() {{ return withFlag({{ allKeys: true, anyKeys: false }}); }},
     get any() {{ return withFlag({{ allKeys: false, anyKeys: true }}); }},
     eql: function(expected) {{
@@ -425,7 +483,7 @@ function __np_makeExpect(actual, flags) {{
     }},
     equals: function(expected) {{ return api.equal(expected); }},
     eq: function(expected) {{ return api.equal(expected); }},
-    include: function(part) {{
+    get include() {{ return chainable(function(part) {{
       var ok = false;
       if (Array.isArray(actual)) {{
         for (var i = 0; i < actual.length; i++) {{
@@ -437,17 +495,71 @@ function __np_makeExpect(actual, flags) {{
         ok = true;
         var pk = Object.keys(part);
         for (var j = 0; j < pk.length; j++) {{
-          if (!__np_deepEqual(actual[pk[j]], part[pk[j]])) {{ ok = false; break; }}
+          var got = flags.nested ? __np_getNested(actual, pk[j]).value : actual[pk[j]];
+          if (!__np_deepEqual(got, part[pk[j]])) {{ ok = false; break; }}
         }}
       }} else {{
         ok = JSON.stringify(actual).indexOf(String(part)) >= 0;
       }}
       check(ok, "expected to include " + part, "expected not to include " + part);
       return api;
+    }}, withFlag({{ contains: true }})); }},
+    get includes() {{ return api.include; }},
+    get contain() {{ return api.include; }},
+    get contains() {{ return api.include; }},
+    string: function(part) {{
+      if (typeof actual !== "string") fail("expected a string but got " + __np_typeOf(actual));
+      check(actual.indexOf(part) >= 0, "expected " + actual + " to contain " + part, "expected " + actual + " not to contain " + part);
+      return api;
     }},
-    includes: function(p) {{ return api.include(p); }},
-    contain: function(p) {{ return api.include(p); }},
-    contains: function(p) {{ return api.include(p); }},
+    members: function(list) {{
+      if (!Array.isArray(actual) || !Array.isArray(list)) fail("members: expected arrays");
+      function same(a, b) {{ return flags.deep ? __np_deepEqual(a, b) : (a === b || (a !== a && b !== b)); }}
+      var ok = flags.contains || list.length === actual.length;
+      var rest = actual.slice();
+      for (var i = 0; ok && i < list.length; i++) {{
+        var at = flags.ordered ? (i < rest.length && same(list[i], rest[i]) ? i : -1) : rest.findIndex(function(x) {{ return same(list[i], x); }});
+        if (at < 0) ok = false;
+        else if (!flags.contains && !flags.ordered) rest.splice(at, 1);
+      }}
+      var what = JSON.stringify(actual) + " to " + (flags.contains ? "include" : "have the same") + " members " + JSON.stringify(list);
+      check(ok, "expected " + what, "expected not " + what);
+      return api;
+    }},
+    closeTo: function(expected, range) {{
+      if (typeof actual !== "number" || typeof expected !== "number" || typeof range !== "number") fail("closeTo: expected numbers");
+      check(Math.abs(actual - expected) <= range, "expected " + actual + " to be close to " + expected + " +/- " + range, "expected " + actual + " not to be close to " + expected + " +/- " + range);
+      return api;
+    }},
+    approximately: function(expected, range) {{ return api.closeTo(expected, range); }},
+    satisfy: function(fn) {{
+      check(Boolean(fn(actual)), "expected " + actual + " to satisfy " + fn, "expected " + actual + " not to satisfy " + fn);
+      return api;
+    }},
+    satisfies: function(fn) {{ return api.satisfy(fn); }},
+    instanceof: function(ctor) {{
+      if (typeof ctor !== "function") fail("instanceof: expected a constructor");
+      check(actual instanceof ctor, "expected an instance of " + ctor.name, "expected not an instance of " + ctor.name);
+      return api;
+    }},
+    instanceOf: function(ctor) {{ return api.instanceof(ctor); }},
+    respondTo: function(name) {{
+      var target = typeof actual === "function" && !flags.itself ? actual.prototype : actual;
+      check(target != null && typeof target[name] === "function", "expected to respond to " + name, "expected not to respond to " + name);
+      return api;
+    }},
+    respondsTo: function(name) {{ return api.respondTo(name); }},
+    change: function(subject, prop) {{ return changes("change", subject, prop); }},
+    changes: function(subject, prop) {{ return changes("change", subject, prop); }},
+    increase: function(subject, prop) {{ return changes("increase", subject, prop); }},
+    increases: function(subject, prop) {{ return changes("increase", subject, prop); }},
+    decrease: function(subject, prop) {{ return changes("decrease", subject, prop); }},
+    decreases: function(subject, prop) {{ return changes("decrease", subject, prop); }},
+    by: function(n) {{
+      if (!delta) fail("by: use it after change, increase or decrease");
+      check(Math.abs(delta.diff) === Math.abs(n), "expected " + delta.name + " to " + delta.behavior + " by " + n + " but got " + Math.abs(delta.diff), "expected " + delta.name + " not to " + delta.behavior + " by " + n);
+      return api;
+    }},
     match: function(re) {{
       var r = re instanceof RegExp ? re : new RegExp(String(re));
       var ok = r.test(String(actual));
@@ -456,7 +568,34 @@ function __np_makeExpect(actual, flags) {{
     }},
     matches: function(re) {{ return api.match(re); }},
     get ok() {{
+      if (actual === pm.response) return statusClass(2);
       check(Boolean(actual), "expected truthy", "expected falsy");
+      return api;
+    }},
+    get exist() {{
+      check(actual !== null && actual !== undefined, "expected " + actual + " to exist", "expected " + actual + " not to exist");
+      return api;
+    }},
+    get exists() {{ return api.exist; }},
+    get finite() {{
+      check(typeof actual === "number" && isFinite(actual), "expected a finite number but got " + actual, "expected not a finite number");
+      return api;
+    }},
+    get arguments() {{
+      check(Object.prototype.toString.call(actual) === "[object Arguments]", "expected arguments", "expected not arguments");
+      return api;
+    }},
+    get Arguments() {{ return api.arguments; }},
+    get extensible() {{
+      check(Object.isExtensible(actual), "expected extensible", "expected not extensible");
+      return api;
+    }},
+    get sealed() {{
+      check(Object.isSealed(actual), "expected sealed", "expected not sealed");
+      return api;
+    }},
+    get frozen() {{
+      check(Object.isFrozen(actual), "expected frozen", "expected not frozen");
       return api;
     }},
     get true() {{
@@ -479,6 +618,7 @@ function __np_makeExpect(actual, flags) {{
       check(typeof actual === "number" && Number.isNaN(actual), "expected NaN", "expected not NaN");
       return api;
     }},
+    get NaN() {{ return api.nan; }},
     get empty() {{
       var isEmpty = false;
       if (actual == null) isEmpty = true;
@@ -503,11 +643,13 @@ function __np_makeExpect(actual, flags) {{
       check(Number(actual) >= Number(n), "expected " + actual + " >= " + n, "expected " + actual + " < " + n);
       return api;
     }},
+    greaterThanOrEqual: function(n) {{ return api.least(n); }},
     gte: function(n) {{ return api.least(n); }},
     most: function(n) {{
       check(Number(actual) <= Number(n), "expected " + actual + " <= " + n, "expected " + actual + " > " + n);
       return api;
     }},
+    lessThanOrEqual: function(n) {{ return api.most(n); }},
     lte: function(n) {{ return api.most(n); }},
     within: function(min, max) {{
       var v = Number(actual);
@@ -519,17 +661,89 @@ function __np_makeExpect(actual, flags) {{
       check(ok, "expected " + actual + " to be one of " + JSON.stringify(list), "expected " + actual + " not to be one of " + JSON.stringify(list));
       return api;
     }},
-    a: function(type) {{
-      type = String(type).toLowerCase();
-      var t = __np_typeOf(actual);
-      check(t === type, "expected type " + type + " but got " + t, "expected type not " + type);
+    get a() {{
+      return chainable(function(type) {{
+        type = String(type).toLowerCase();
+        var t = __np_typeOf(actual);
+        check(t === type, "expected type " + type + " but got " + t, "expected type not " + type);
+        return api;
+      }}, api);
+    }},
+    get an() {{ return api.a; }},
+    status: function(expected) {{
+      var c = pm.response.code;
+      if (typeof expected === "string") {{
+        var reason = pm.response.reason();
+        check(reason.toLowerCase() === expected.toLowerCase(), "expected status " + expected + " got " + reason, "expected status not " + expected);
+      }} else {{
+        check(c === expected, "expected status " + expected + " got " + c, "expected status not " + expected);
+      }}
       return api;
     }},
-    an: function(type) {{ return api.a(type); }},
-    status: function(code) {{
-      var c = (__np.response && __np.response.status) || 0;
-      check(c === code, "expected status " + code + " got " + c, "expected status not " + code);
+    statusCode: function(code) {{ return statusIs(Number(code)); }},
+    statusCodeClass: function(n) {{ return statusClass(n); }},
+    statusReason: function(expected) {{
+      var reason = resp().reason();
+      check(reason === String(expected), "expected status reason " + expected + " got " + reason, "expected status reason not " + expected);
       return api;
+    }},
+    get info() {{ return statusClass(1); }},
+    get success() {{ return statusClass(2); }},
+    get redirection() {{ return statusClass(3); }},
+    get clientError() {{ return statusClass(4); }},
+    get serverError() {{ return statusClass(5); }},
+    get error() {{
+      var c = resp().code;
+      check(c >= 400 && c < 600, "expected 4xx/5xx status got " + c, "expected status not 4xx/5xx");
+      return api;
+    }},
+    get accepted() {{ return statusIs(202); }},
+    get withoutContent() {{ return statusIs(204); }},
+    get badRequest() {{ return statusIs(400); }},
+    get unauthorized() {{ return statusIs(401); }},
+    get unauthorised() {{ return statusIs(401); }},
+    get forbidden() {{ return statusIs(403); }},
+    get notFound() {{ return statusIs(404); }},
+    get notAcceptable() {{ return statusIs(406); }},
+    get rateLimited() {{ return statusIs(429); }},
+    get postmanRequest() {{
+      check(actual === pm.request, "expected blitz.request", "expected not blitz.request");
+      return api;
+    }},
+    get postmanResponse() {{
+      check(actual === pm.response, "expected blitz.response", "expected not blitz.response");
+      return api;
+    }},
+    get postmanRequestOrResponse() {{
+      check(actual === pm.request || actual === pm.response, "expected blitz.request or blitz.response", "expected neither blitz.request nor blitz.response");
+      return api;
+    }},
+    header: function(name, val) {{
+      var headers = (actual === pm.request ? pm.request : resp()).headers;
+      var got = headers.get(name);
+      check(headers.has(name), "missing header " + name, "expected no header " + name);
+      if (arguments.length > 1) check(got === String(val), "header " + name + " expected " + val + " got " + got, "expected header " + name + " not " + val);
+      return api;
+    }},
+    get withBody() {{ return api.body(); }},
+    body: function(expected) {{
+      var text = resp().text();
+      if (arguments.length === 0) {{
+        check(text.length > 0, "expected non-empty response body", "expected empty response body");
+      }} else if (expected instanceof RegExp) {{
+        check(expected.test(text), "expected body to match " + expected, "expected body not to match " + expected);
+      }} else if (expected && typeof expected === "object") {{
+        check(__np_deepEqual(parsedBody().value, expected), "expected JSON body " + JSON.stringify(expected) + " got " + text, "expected JSON body not " + JSON.stringify(expected));
+      }} else {{
+        check(text === String(expected), "expected body " + expected + " got " + text, "expected body not " + expected);
+      }}
+      return api;
+    }},
+    get json() {{ resp(); return api.jsonBody(); }},
+    get responseTime() {{ return numberChain("response time", resp().responseTime); }},
+    get responseSize() {{
+      var size = resp().size();
+      return numberChain("response size", size.header + size.body);
     }},
     property: function(name, val) {{
       var hasVal = arguments.length > 1;
@@ -540,7 +754,7 @@ function __np_makeExpect(actual, flags) {{
           var r = __np_getNested(actual, name);
           found = r.found;
           propVal = r.value;
-        }} else if (actual[name] !== undefined || Object.prototype.hasOwnProperty.call(Object(actual), name)) {{
+        }} else if ((!flags.own && actual[name] !== undefined) || Object.prototype.hasOwnProperty.call(Object(actual), name)) {{
           found = true;
           propVal = actual[name];
         }}
@@ -556,6 +770,8 @@ function __np_makeExpect(actual, flags) {{
         if (hasVal && !(flags.deep ? __np_deepEqual(propVal, val) : (propVal === val))) {{
           fail("property " + name + " expected " + val + " got " + propVal);
         }}
+        // As in Chai, the chain goes on with the property: `.property("id").that.equals(7)`.
+        return __np_makeExpect(propVal, flags);
       }}
       return api;
     }},
@@ -564,12 +780,16 @@ function __np_makeExpect(actual, flags) {{
       check(found, "missing own property " + name, "expected not to have own property " + name);
       return api;
     }},
-    lengthOf: function(n) {{
-      var len = actual != null && actual.length !== undefined ? actual.length : -1;
-      check(len === Number(n), "expected length " + n + " but got " + len, "expected length not " + n);
+    haveOwnProperty: function(name) {{ return api.ownProperty(name); }},
+    ownPropertyDescriptor: function(name, desc) {{
+      var got = actual == null ? undefined : Object.getOwnPropertyDescriptor(Object(actual), name);
+      var ok = got !== undefined && (!desc || typeof desc !== "object" || __np_deepEqual(got, desc));
+      check(ok, "missing or different own property descriptor " + name, "expected no such own property descriptor " + name);
       return api;
     }},
-    length: function(n) {{ return api.lengthOf(n); }},
+    haveOwnPropertyDescriptor: function(name, desc) {{ return api.ownPropertyDescriptor(name, desc); }},
+    get lengthOf() {{ return lengthChain(); }},
+    get length() {{ return lengthChain(); }},
     keys: function() {{
       var expected = arguments.length === 1 && Array.isArray(arguments[0]) ? arguments[0] : Array.prototype.slice.call(arguments);
       var objKeys = actual && typeof actual === "object" ? Object.keys(actual) : [];
@@ -579,7 +799,7 @@ function __np_makeExpect(actual, flags) {{
           if (objKeys.indexOf(String(expected[i])) >= 0) {{ ok = true; break; }}
         }}
       }} else {{
-        ok = expected.length === objKeys.length;
+        ok = flags.contains || expected.length === objKeys.length;
         if (ok) {{
           for (var j = 0; j < expected.length; j++) {{
             if (objKeys.indexOf(String(expected[j])) < 0) {{ ok = false; break; }}
@@ -590,26 +810,45 @@ function __np_makeExpect(actual, flags) {{
       return api;
     }},
     key: function() {{ return api.keys.apply(api, arguments); }},
-    jsonBody: function() {{
-      var t = (__np.response && __np.response.body) || "";
-      var ok = true;
-      try {{ JSON.parse(t); }} catch (e) {{ ok = false; }}
-      check(ok, "expected JSON body", "expected non-JSON body");
+    // `jsonBody()`, `jsonBody("data.id")`, `jsonBody("data.id", 7)`; an object compares the whole body.
+    jsonBody: function(path, value) {{
+      var body = parsedBody();
+      if (arguments.length === 0) {{
+        check(body.error === undefined && pm.response.text() !== "", "expected JSON body", "expected non-JSON body");
+      }} else if (typeof path === "string") {{
+        var got = __np_getNested(body.value, path);
+        check(got.found, "expected JSON body to have " + path, "expected JSON body not to have " + path);
+        if (arguments.length > 1) check(__np_deepEqual(got.value, value), "expected " + path + " to be " + JSON.stringify(value) + " got " + JSON.stringify(got.value), "expected " + path + " not to be " + JSON.stringify(value));
+      }} else {{
+        check(__np_deepEqual(body.value, path), "expected JSON body " + JSON.stringify(path) + " got " + JSON.stringify(body.value), "expected JSON body not " + JSON.stringify(path));
+      }}
       return api;
     }},
-    throw: function(expected) {{
+    jsonSchema: function(schema) {{
+      var err = null;
+      try {{ __bzCheckSchema(actual === pm.response ? pm.response.json() : actual, schema, "$"); }} catch (e) {{ err = e.message; }}
+      check(err === null, err, "expected not to match JSON schema");
+      return api;
+    }},
+    throw: function(expected, message) {{
       var threw = false;
       var errMsg = "";
+      var err;
       try {{
         if (typeof actual === "function") actual();
       }} catch (e) {{
         threw = true;
+        err = e;
         errMsg = String(e && e.message ? e.message : e);
       }}
       if (flags.neg) {{
         if (threw) fail("expected not to throw but threw: " + errMsg);
       }} else {{
         if (!threw) fail("expected function to throw");
+        if (typeof expected === "function") {{
+          if (!(err instanceof expected)) fail("expected " + expected.name + " got " + errMsg);
+          expected = message;
+        }}
         if (expected !== undefined) {{
           if (expected instanceof RegExp && !expected.test(errMsg)) fail("expected error matching " + expected + " got " + errMsg);
           else if (typeof expected === "string" && errMsg.indexOf(expected) < 0) fail("expected error containing " + expected + " got " + errMsg);
@@ -617,7 +856,8 @@ function __np_makeExpect(actual, flags) {{
       }}
       return api;
     }},
-    throws: function(e) {{ return api.throw(e); }}
+    throws: function(e, m) {{ return api.throw(e, m); }},
+    Throw: function(e, m) {{ return api.throw(e, m); }}
   }};
   return api;
 }}
@@ -971,63 +1211,14 @@ var pm = {{
       json: function() {{
         return bodyStr ? JSON.parse(bodyStr) : null;
       }},
-      to: {{
-        have: {{
-          status: function(expected) {{
-            if (typeof expected === "number") {{
-              if (code !== expected) throw new Error("expected status " + expected + " got " + code);
-            }} else if (typeof expected === "string") {{
-              if (statusText.toLowerCase() !== expected.toLowerCase()) throw new Error("expected status " + expected + " got " + statusText);
-            }}
-            return respApi;
-          }},
-          header: function(name, val) {{
-            var key = String(name).toLowerCase();
-            if (!Object.prototype.hasOwnProperty.call(__hdrMap, key)) throw new Error("missing response header " + name);
-            if (arguments.length > 1 && __hdrMap[key] !== String(val)) {{
-              throw new Error("header " + name + " expected " + val + " got " + __hdrMap[key]);
-            }}
-            return respApi;
-          }},
-          body: function(expected) {{
-            if (arguments.length === 0) {{
-              if (!bodyStr) throw new Error("expected non-empty response body");
-            }} else if (expected instanceof RegExp) {{
-              if (!expected.test(bodyStr)) throw new Error("expected body to match " + expected);
-            }} else {{
-              if (bodyStr !== String(expected)) throw new Error("expected body " + expected + " got " + bodyStr);
-            }}
-            return respApi;
-          }},
-          jsonBody: function(expected) {{
-            var parsed;
-            try {{ parsed = JSON.parse(bodyStr); }} catch (e) {{ throw new Error("expected JSON body"); }}
-            if (arguments.length > 0 && !__np_deepEqual(parsed, expected)) {{
-              throw new Error("expected JSON body " + JSON.stringify(expected) + " got " + JSON.stringify(parsed));
-            }}
-            return respApi;
-          }}
-        }},
-        be: {{
-          get ok() {{ if (code < 200 || code >= 300) throw new Error("expected 2xx status got " + code); return respApi; }},
-          get success() {{ if (code < 200 || code >= 300) throw new Error("expected 2xx status got " + code); return respApi; }},
-          get redirection() {{ if (code < 300 || code >= 400) throw new Error("expected 3xx status got " + code); return respApi; }},
-          get clientError() {{ if (code < 400 || code >= 500) throw new Error("expected 4xx status got " + code); return respApi; }},
-          get serverError() {{ if (code < 500 || code >= 600) throw new Error("expected 5xx status got " + code); return respApi; }},
-          get error() {{ if (code < 400 || code >= 600) throw new Error("expected 4xx/5xx status got " + code); return respApi; }},
-          get json() {{
-            try {{ JSON.parse(bodyStr); }} catch (e) {{ throw new Error("expected JSON response body"); }}
-            return respApi;
-          }},
-          get accepted() {{ if (code !== 202) throw new Error("expected 202 got " + code); return respApi; }},
-          get badRequest() {{ if (code !== 400) throw new Error("expected 400 got " + code); return respApi; }},
-          get unauthorized() {{ if (code !== 401) throw new Error("expected 401 got " + code); return respApi; }},
-          get forbidden() {{ if (code !== 403) throw new Error("expected 403 got " + code); return respApi; }},
-          get notFound() {{ if (code !== 404) throw new Error("expected 404 got " + code); return respApi; }},
-          get rateLimited() {{ if (code !== 429) throw new Error("expected 429 got " + code); return respApi; }}
-        }}
+      size: function() {{
+        var header = ("HTTP/1.1 " + code + " " + statusText + "\r\n\r\n").length;
+        for (var i = 0; i < __respHdrs.length; i++) header += __respHdrs[i].key.length + String(__respHdrs[i].value).length + 4;
+        return {{ header: header, body: (__np.response && __np.response.bodySize) || 0 }};
       }}
     }};
+    // Not enumerable: serializing the response must not run its assertions.
+    Object.defineProperty(respApi, "to", {{ get: function() {{ return __np_makeExpect(respApi); }} }});
     return respApi;
   }})(),
   test: function(name, fn) {{
@@ -1445,6 +1636,7 @@ fn build_bridge_json(
                 "body": r.body,
                 "headers": headers,
                 "responseTime": r.response_time,
+                "bodySize": r.body.len(),
             })
         }
         None => JsonValue::Null,
@@ -2175,6 +2367,169 @@ mod tests {
         assert_eq!(out.tests.len(), 3);
         for t in &out.tests {
             assert!(t.passed, "test `{}` failed: {}", t.name, t.message);
+        }
+    }
+
+    #[test]
+    fn postman_assertions_match_chai() {
+        let mut ctx = VariableContext::default();
+        let resp = SandboxResponse {
+            status: 200,
+            status_text: "OK".into(),
+            body: r#"{"data":{"id":7}}"#.into(),
+            headers: vec![("X-A".into(), "1".into())],
+            response_time: 40,
+        };
+        let out = run_js_sandbox(
+            r#"
+            const e = pm.expect, r = pm.response;
+            class Pt { go() {} }
+            let n = 0; const o = { v: 1 };
+            const ok = [
+                () => e([1, 2, 3]).to.have.members([3, 1, 2]),
+                () => e([1, 2, 3]).to.include.members([3, 1]),
+                () => e([{ a: 1 }]).to.have.deep.members([{ a: 1 }]),
+                () => e([1, 2]).to.have.ordered.members([1, 2]),
+                () => e([1, 2]).to.not.have.ordered.members([2, 1]),
+                () => e({ a: 1, b: 2 }).to.include.all.keys("a"),
+                () => e({ a: { b: 1 } }).to.nested.include({ "a.b": 1 }),
+                () => e(1.5).to.be.closeTo(1.4, 0.2),
+                () => e("abc").to.have.string("bc"),
+                () => e([]).to.be.an.instanceof(Array),
+                () => e([]).to.be.an("array").that.is.empty,
+                () => e(4).to.satisfy(x => x % 2 === 0),
+                () => e(NaN).to.be.NaN,
+                () => e(1).to.be.finite,
+                () => e(5).to.be.greaterThanOrEqual(5).and.lessThanOrEqual(5),
+                () => e(() => { n += 2; }).to.increase(() => n).by(2),
+                () => e(() => { o.v -= 1; }).to.decrease(o, "v"),
+                () => e(() => { o.v = 9; }).to.change(o, "v"),
+                () => e(Pt).to.respondTo("go"),
+                () => e(Object.freeze({})).to.be.frozen.and.sealed,
+                () => e({}).to.be.extensible,
+                () => (function() { e(arguments).to.be.arguments; })(),
+                () => e({ a: 1 }).to.have.ownPropertyDescriptor("a"),
+                () => e({ a: 1 }).to.have.own.property("a"),
+                () => e({ id: 7 }).to.have.property("id").that.equals(7),
+                () => e(() => { throw new TypeError("bad"); }).to.throw(TypeError, "bad"),
+                () => r.to.have.status(200).and.to.have.header("x-a", "1"),
+                () => r.to.have.status("OK"),
+                () => r.to.not.have.status(404),
+                () => r.to.not.be.error,
+                () => r.to.not.have.header("nope"),
+                () => r.to.have.statusCode(200),
+                () => r.to.have.statusCodeClass(2),
+                () => r.to.have.statusReason("OK"),
+                () => r.to.be.withBody,
+                () => r.to.be.json,
+                () => r.to.be.ok,
+                () => r.to.have.jsonBody("data.id"),
+                () => r.to.have.jsonBody("data.id", 7),
+                () => r.to.have.jsonBody({ data: { id: 7 } }),
+                () => r.to.not.have.jsonBody("data.nope"),
+                () => r.to.have.responseTime.below(200),
+                () => r.to.have.responseSize.above(17),
+                () => e(r).to.be.a.postmanResponse,
+                () => e(pm.request).to.be.a.postmanRequest,
+                () => JSON.stringify(r),
+            ];
+            const ko = [
+                () => e([1, 2, 2]).to.have.members([1, 1, 2]),
+                () => e([1, 2]).to.include.members([3]),
+                () => e({ a: 1 }).to.include.all.keys("a", "b"),
+                () => e(1).to.be.closeTo(2, 0.5),
+                () => e("abc").to.have.string("x"),
+                () => e({}).to.be.an.instanceof(Array),
+                () => e(3).to.satisfy(x => x % 2 === 0),
+                () => e(1).to.be.NaN,
+                () => e(Infinity).to.be.finite,
+                () => e(() => { n += 2; }).to.increase(() => n).by(3),
+                () => e(() => {}).to.change(o, "v"),
+                () => e({}).to.respondTo("go"),
+                () => e({}).to.be.frozen,
+                () => e([]).to.have.own.property("map"),
+                () => e({ id: 7 }).to.have.property("id").that.equals(8),
+                () => e(() => { throw new Error("bad"); }).to.throw(TypeError),
+                () => r.to.have.status(404),
+                () => r.to.not.have.status(200),
+                () => r.to.not.be.ok,
+                () => r.to.be.notFound,
+                () => r.to.be.withoutContent,
+                () => r.to.be.notAcceptable,
+                () => r.to.be.info,
+                () => r.to.be.unauthorised,
+                () => r.to.have.header("nope"),
+                () => r.to.have.header("x-a", "2"),
+                () => r.to.have.statusReason("Nope"),
+                () => r.to.have.jsonBody("data.id", 8),
+                () => r.to.have.jsonBody("data.nope"),
+                () => r.to.have.responseTime.below(10),
+                () => r.to.have.body("x"),
+                () => e("x").to.be.a.postmanResponse,
+            ];
+            ok.forEach(f => pm.test("ok " + f, f));
+            ko.forEach(f => pm.test("ko " + f, f));
+            "#,
+            "test",
+            &mut ctx,
+            Some(&resp),
+        );
+        assert!(out.error.is_none(), "{:?}", out.error);
+        let wrong: Vec<_> = out
+            .tests
+            .iter()
+            .filter(|t| t.passed != t.name.starts_with("ok") || t.message.contains("callable") || t.message.contains("undefined' to object"))
+            .map(|t| format!("{} => {}", t.name, t.message))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert_eq!(out.tests.len(), 78);
+    }
+
+    #[test]
+    fn length_chains_exist_and_json_schema() {
+        let mut ctx = VariableContext::default();
+        let resp = SandboxResponse {
+            status: 200,
+            status_text: "OK".into(),
+            body: r#"{"id":7}"#.into(),
+            ..Default::default()
+        };
+        let out = run_js_sandbox(
+            r#"
+            const schema = { type: "object", required: ["id"], properties: { id: { type: "integer" } } };
+            const bad = { type: "object", required: ["nope"] };
+            const pass = {
+                above: () => pm.expect("abcd").to.have.length.above(3),
+                least: () => pm.expect([1, 2]).to.have.lengthOf.at.least(2),
+                within: () => pm.expect([1, 2]).to.have.length.within(1, 3),
+                exact: () => pm.expect([1, 2]).to.have.length(2).and.to.have.lengthOf(2),
+                notAbove: () => pm.expect("ab").to.not.have.length.above(3),
+                exist: () => pm.expect(0).to.exist.and.to.be.a("number"),
+                notExist: () => pm.expect(null).to.not.exist,
+                respSchema: () => pm.response.to.have.jsonSchema(schema),
+                expectSchema: () => pm.expect({ id: 1 }).to.have.jsonSchema(schema),
+                notSchema: () => pm.expect({ id: 1 }).to.not.have.jsonSchema(bad),
+            };
+            const fail = {
+                above: () => pm.expect("abc").to.have.length.above(3),
+                noLength: () => pm.expect(undefined).to.have.length.below(3),
+                exact: () => pm.expect([1]).to.have.length(2),
+                exist: () => pm.expect(undefined).to.exist,
+                respSchema: () => pm.response.to.have.jsonSchema(bad),
+                expectSchema: () => pm.expect({ id: "x" }).to.have.jsonSchema(schema),
+            };
+            for (const k in pass) pm.test("pass " + k, pass[k]);
+            for (const k in fail) pm.test("fail " + k, fail[k]);
+            "#,
+            "test",
+            &mut ctx,
+            Some(&resp),
+        );
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(out.tests.len(), 16);
+        for t in &out.tests {
+            assert_eq!(t.passed, t.name.starts_with("pass"), "{}: {}", t.name, t.message);
+            assert!(t.passed || t.message.starts_with("expected") || t.message.starts_with('$'), "{}", t.message);
         }
     }
 

@@ -294,7 +294,10 @@ const PATH_HELPER: &str = r#"function __bzPath(o, p) {
   return cur;
 }
 function __bzJson() { return blitz.response.json(); }
-function __bzCheckSchema(val, schema, path) {
+"#;
+
+/// JSON Schema subset checker, also behind `.to.have.jsonSchema(…)` in scripts.
+pub(crate) const SCHEMA_CHECK_JS: &str = r#"function __bzCheckSchema(val, schema, path) {
   if (!schema || typeof schema !== "object") return;
   if (schema.type !== undefined) {
     var types = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -389,6 +392,7 @@ pub fn assertions_to_script(assertions: &[Assertion]) -> String {
         return String::new();
     }
     let mut out = String::from(PATH_HELPER);
+    out.push_str(SCHEMA_CHECK_JS);
     for a in enabled {
         out.push_str(&compile_one(&a.kind));
     }
