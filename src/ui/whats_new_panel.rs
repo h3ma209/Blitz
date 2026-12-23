@@ -14,6 +14,18 @@ pub enum WhatsNewAction {
     OpenEnvironments,
     OpenRunner,
     OpenLint,
+    OpenRequest,
+}
+
+fn section_action(key: &str) -> Option<WhatsNewAction> {
+    match key {
+        "settings" => Some(WhatsNewAction::OpenSettings),
+        "environments" => Some(WhatsNewAction::OpenEnvironments),
+        "runner" => Some(WhatsNewAction::OpenRunner),
+        "lint" => Some(WhatsNewAction::OpenLint),
+        "request" => Some(WhatsNewAction::OpenRequest),
+        _ => None,
+    }
 }
 
 #[component]
@@ -174,11 +186,50 @@ pub fn WhatsNewPanel(
                             }
 
                             for sec in &entry.sections {
-                                div { key: "{sec.title}", class: "whats-new-card",
-                                    h4 { class: "whats-new-sec-title", "{sec.title}" }
-                                    ul { class: "whats-new-list",
-                                        for item in &sec.items {
-                                            li { key: "{item}", "{item}" }
+                                {
+                                    let kind_badge = match sec.kind.as_deref() {
+                                        Some("feature") => Some(("badge whats-new-ver-badge", "NEW")),
+                                        Some("fix") => Some(("badge", "FIX")),
+                                        _ => None,
+                                    };
+                                    let credit = sec.credit.clone();
+                                    let act = sec.action.as_deref().and_then(section_action);
+                                    let act_label = sec.action_label.clone().unwrap_or_else(|| "Open".into());
+                                    rsx! {
+                                        div { key: "{sec.title}", class: "whats-new-card",
+                                            div { class: "whats-new-card-head",
+                                                div { style: "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;",
+                                                    h4 { class: "whats-new-sec-title", style: "margin: 0;", "{sec.title}" }
+                                                    if let Some((cls, txt)) = kind_badge {
+                                                        span { class: "{cls}", "{txt}" }
+                                                    }
+                                                    if let Some(user) = credit {
+                                                        button {
+                                                            class: "btn btn-ghost btn-sm",
+                                                            r#type: "button",
+                                                            style: "font-size: 11px; padding: 1px 6px;",
+                                                            title: "View @{user} on GitHub",
+                                                            onclick: move |_| {
+                                                                open_browser_url(&format!("https://github.com/{user}"));
+                                                            },
+                                                            "@{user}"
+                                                        }
+                                                    }
+                                                }
+                                                if let Some(action) = act {
+                                                    button {
+                                                        class: "btn btn-secondary btn-sm",
+                                                        r#type: "button",
+                                                        onclick: move |_| on_action.call(action),
+                                                        "{act_label}"
+                                                    }
+                                                }
+                                            }
+                                            ul { class: "whats-new-list",
+                                                for item in &sec.items {
+                                                    li { key: "{item}", "{item}" }
+                                                }
+                                            }
                                         }
                                     }
                                 }

@@ -11,6 +11,14 @@ const WHATS_NEW_JSON: &str = include_str!("../../assets/whats_new.json");
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ReleaseSection {
     pub title: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub credit: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub action_label: Option<String>,
     pub items: Vec<String>,
 }
 

@@ -1,5 +1,94 @@
 [
   {
+    "version": "0.2.49",
+    "date": "2026-12-23",
+    "headline": "Postman Assertions, Dynamic Variables, Timers, MCP Screenshots & Git Asset Sync",
+    "summary": "Massive community update powered by @thinhdnn: full Postman test assertions and dynamic variables, script timers with top-level await, MCP/CLI result screenshots, Git sync for uploaded files, per-run request timeouts, and critical reliability fixes for scripts, Auth headers, failed sends, and body files.",
+    "sections": [
+      {
+        "title": "Full Postman Test Assertions (#25)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "request",
+        "action_label": "Open Request Scripts",
+        "items": [
+          "Expanded pm.expect and pm.response assertions to match Postman/Chai: members, ordered/deep members, include/all/any keys, nested include, closeTo/approximately, string, instanceof, respondTo, change/increase/decrease/by, satisfy, exist, NaN, finite, extensible/sealed/frozen, ownPropertyDescriptor, arguments, and throw(ErrorClass, message)",
+          "Added chainable response assertions including statusCode, statusCodeClass, statusReason, withBody, json, ok, error, accepted, withoutContent, badRequest, unauthorized/unauthorised, forbidden, notFound, notAcceptable, rateLimited, responseTime/responseSize chains, length/lengthOf chains, and jsonSchema validation",
+          "Made response.to non-enumerable so JSON.stringify(pm.response) never triggers assertion getters, and added jsonSchema autocomplete"
+        ]
+      },
+      {
+        "title": "All Postman Dynamic Variables (#23)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "environments",
+        "action_label": "Open Environments",
+        "items": [
+          "Unified dynamic variable generation across request resolution, autocomplete, and pm.variables.replaceIn() in a single source of truth (src/core/dynamic_vars.rs)",
+          "Added 100+ Postman-compatible faker variables covering text/numbers/colors, internet/network, people/jobs, addresses/geo, placeholder images, finance (including mod-97 valid IBANs), business, databases, JS-format dates, files/MIME types, products, grammar, and lorem ipsum",
+          "User-defined variables now sort ahead of dynamic variables in autocomplete, and generated values avoid characters that break JSON bodies"
+        ]
+      },
+      {
+        "title": "Script Timers & Top-Level await (#24)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "request",
+        "action_label": "Open Request Scripts",
+        "items": [
+          "Added setTimeout(fn, ms, ...args) and clearTimeout(id) in the JS sandbox, with proper callback error reporting and job draining before the script exits",
+          "Added top-level await support, clock-polling nap hooks so while (Date.now() < until) loops finish cleanly without tripping loop limits, global _ (lodash) alias, and a quick \"Wait 5s\" snippet button in Pre-request Scripts",
+          "Hardened timer waits with a 60s total budget per script so accidental huge timeouts fail fast instead of hanging, and ignored the word await inside comments and string literals"
+        ]
+      },
+      {
+        "title": "MCP & CLI Result Screenshots (#22, #21)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "runner",
+        "action_label": "Open Runner",
+        "items": [
+          "Added opt-in screenshot capture (none, failed, all) for blitz_send_request, blitz_execute_http, blitz_run_collection, and CLI blitz run via --screenshots / --screenshots-dir",
+          "Spawns an unfocused read-only capture window using native WebView snapshots (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux) — no screen-recording permission needed and requests are never re-sent",
+          "Returns PNGs inline in MCP responses (up to 4 per call) and saves files to disk; hardened temp capture dirs with 0700 permissions (Unix), RAII job.json cleanup, and stale image draining between calls"
+        ]
+      },
+      {
+        "title": "Git Sync for Uploaded Files (#33)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "settings",
+        "action_label": "Open Cloud Sync Settings",
+        "items": [
+          "Git sync now exports uploaded form-data and binary files referenced under assets/ into the team repo and imports them into teammates' data folders on pull/switch/link",
+          "Preserves conflicting same-name uploads under numbered filenames (e.g. data-1.csv), enforces a 100 MB per-file Git cap, writes .gitattributes (assets/** -text) to prevent CRLF corruption, and blocks path traversal and symlinks",
+          "Hardened file equality checks with 64 KiB streaming comparison instead of loading whole files into RAM"
+        ]
+      },
+      {
+        "title": "Per-Run Request Timeout (#31)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "runner",
+        "action_label": "Open Runner",
+        "items": [
+          "Added a Request timeout (ms, 0 = none) override in Collection Runner that applies to every HTTP request in the run without modifying individual requests; leave blank to keep each request's own timeout"
+        ]
+      },
+      {
+        "title": "Bug Fixes",
+        "kind": "fix",
+        "credit": "thinhdnn",
+        "items": [
+          "Collection Runner & CLI now report requests whose pre-request or test script throws as ERROR instead of PASS (#20, fixes #30)",
+          "Auth tab now replaces a hand-typed Authorization header instead of sending both headers (#26, fixes #28)",
+          "Failed sends now preserve the resolved URL/headers/body, report HTTP status + root cause, and keep partial decoded truncated gzip responses with a warning (#27, fixes #29)",
+          "Missing form-data or binary body files now fail the send cleanly instead of sending placeholder text, and Collection Runner / Perf / MCP now pass workspace_root so relative uploads resolve (#32)"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.48",
     "date": "2026-12-22",
     "headline": "Side-by-Side Default Layout, Runner Summary Bar & Safe Collection Re-Import",

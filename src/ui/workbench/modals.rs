@@ -853,6 +853,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             st_m.lint_tab_open.set(true);
                             st_m.show_lint.set(true);
                         }
+                        WhatsNewAction::OpenRequest => {
+                            st_m.hide_stage_pages();
+                        }
                     }
                 },
             }
