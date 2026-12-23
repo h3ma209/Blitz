@@ -230,6 +230,8 @@ pub struct RunnerConfig {
     pub cancel: Option<Arc<AtomicBool>>,
     /// Optional live progress tracker polled by the UI during execution.
     pub progress: Option<Arc<RunnerProgress>>,
+    /// Data folder that relative body files (`assets/payloads/…`) are read from.
+    pub workspace_root: Option<std::path::PathBuf>,
 }
 
 /// Level for a line of `ResponseView::console_messages`: the pipeline marks traffic
@@ -751,7 +753,7 @@ pub fn run_collection_with_config(
                         execution: Some(&mut hints),
                         cancel: config.cancel.clone(),
                         ancestor_auth,
-                        workspace_root: None,
+                        workspace_root: config.workspace_root.as_deref(),
                     },
                 );
 
@@ -1247,5 +1249,55 @@ mod tests {
         assert_eq!(rep.results[0].folder_path, "API");
         assert!(!rep.results[0].passed);
         assert!(rep.stopped.is_some_and(|s| s.contains("first failure")));
+    }
+
+    #[test]
+    fn uploaded_files_are_read_from_the_data_folder() {
+        use std::io::{Read, Write};
+        let root = std::env::temp_dir().join(format!("blitz_runner_files_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("assets/payloads")).unwrap();
+        std::fs::write(root.join("assets/payloads/a.txt"), "uploaded-content").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut got = String::new();
+            let mut buf = [0u8; 4096];
+            while !got.contains("uploaded-content") {
+                match sock.read(&mut buf) {
+                    Ok(n) if n > 0 => got.push_str(&String::from_utf8_lossy(&buf[..n])),
+                    _ => break,
+                }
+            }
+            let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+            got
+        });
+        let mut col = Collection::new("Files");
+        col.add_request(RequestDraft {
+            method: crate::core::HttpMethod::Post,
+            url,
+            body_mode: crate::core::BodyMode::FormData,
+            body_formdata: vec![crate::core::FormDataField {
+                key: "f".into(),
+                value: "assets/payloads/a.txt".into(),
+                enabled: true,
+                is_file: true,
+                content_type: None,
+            }],
+            ..Default::default()
+        });
+        let cfg = RunnerConfig { workspace_root: Some(root.clone()), ..Default::default() };
+        let rep = run_collection_with_config(
+            &col,
+            &mut VariableContext::default(),
+            &mut CookieJar::default(),
+            None,
+            None,
+            &cfg,
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(rep.results[0].passed, "{:?}", rep.results[0].error);
+        assert!(server.join().unwrap().contains("uploaded-content"));
     }
 }

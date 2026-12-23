@@ -882,6 +882,25 @@ fn build_client(
         .map_err(|e| SendError::Client(format_reqwest_error(&e)))
 }
 
+/// Read a file the request body needs. A missing file fails the send: nothing goes out without it.
+fn read_body_file(
+    workspace_root: Option<&std::path::Path>,
+    path: &str,
+    used_by: &str,
+) -> Result<(std::path::PathBuf, Vec<u8>), SendError> {
+    let resolved = match workspace_root {
+        Some(ws) => crate::core::resolve_asset_path(ws, path),
+        None => std::path::PathBuf::from(path),
+    };
+    match fs::read(&resolved) {
+        Ok(bytes) => Ok((resolved, bytes)),
+        Err(e) => Err(SendError::Client(format!(
+            "cannot read the file for {used_by}: {} ({e}). Request not sent.",
+            resolved.display()
+        ))),
+    }
+}
+
 fn build_formdata(
     fields: &[FormDataField],
     workspace_root: Option<&std::path::Path>,
@@ -896,49 +915,45 @@ fn build_formdata(
     }
     let mut form = multipart::Form::new();
     let mut text_n = 0usize;
-    let mut file_stub = 0usize;
+    let mut no_file = 0usize;
     let mut file_n = 0usize;
     for f in enabled {
         if f.is_file {
             let path_str = f.value.trim();
-            let resolved_path = if let Some(ws) = workspace_root {
-                crate::core::resolve_asset_path(ws, path_str)
-            } else {
-                std::path::PathBuf::from(path_str)
-            };
-            match fs::read(&resolved_path) {
-                Ok(bytes) => {
-                    let filename = resolved_path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("file")
-                        .to_string();
-                    let mut part = multipart::Part::bytes(bytes).file_name(filename);
-                    if let Some(ct) = f
-                        .content_type
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
-                        part = part.mime_str(ct).map_err(|e| {
-                            SendError::Client(format!("invalid multipart content-type '{ct}': {e}"))
-                        })?;
-                    }
-                    form = form.part(f.key.clone(), part);
-                    file_n += 1;
-                }
-                Err(e) => {
-                    form = form.text(f.key.clone(), format!("[file missing: {path_str}: {e}]"));
-                    file_stub += 1;
-                }
+            if path_str.is_empty() {
+                no_file += 1;
+                continue;
             }
+            let (resolved_path, bytes) = read_body_file(
+                workspace_root,
+                path_str,
+                &format!("form-data field '{}'", f.key),
+            )?;
+            let filename = resolved_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("file")
+                .to_string();
+            let mut part = multipart::Part::bytes(bytes).file_name(filename);
+            if let Some(ct) = f
+                .content_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                part = part.mime_str(ct).map_err(|e| {
+                    SendError::Client(format!("invalid multipart content-type '{ct}': {e}"))
+                })?;
+            }
+            form = form.part(f.key.clone(), part);
+            file_n += 1;
         } else {
             form = form.text(f.key.clone(), f.value.clone());
             text_n += 1;
         }
     }
     log.push(format!(
-        "body: form-data text={text_n} files={file_n} missing={file_stub}"
+        "body: form-data text={text_n} files={file_n} skipped (no file chosen)={no_file}"
     ));
     Ok(Some(form))
 }
@@ -1201,25 +1216,15 @@ pub fn send_request_with_options(
             if path_str.is_empty() {
                 log.push("body: binary skipped (empty path)".into());
             } else {
-                let resolved_path = if let Some(ws) = opts.workspace_root {
-                    crate::core::resolve_asset_path(ws, path_str)
-                } else {
-                    std::path::PathBuf::from(path_str)
-                };
-                match fs::read(&resolved_path) {
-                    Ok(bytes) => {
-                        log.push(format!("body: binary {} bytes from {}", bytes.len(), resolved_path.display()));
-                        body_bytes = Some(bytes);
-                        if !has_header(&resolved, "Content-Type") {
-                            resolved.headers.push(KeyValue::new(
-                                "Content-Type",
-                                "application/octet-stream",
-                            ));
-                        }
-                    }
-                    Err(e) => {
-                        log.push(format!("body: binary read failed {}: {e}", resolved_path.display()));
-                    }
+                let (resolved_path, bytes) =
+                    read_body_file(opts.workspace_root, path_str, "the binary body")?;
+                log.push(format!("body: binary {} bytes from {}", bytes.len(), resolved_path.display()));
+                body_bytes = Some(bytes);
+                if !has_header(&resolved, "Content-Type") {
+                    resolved.headers.push(KeyValue::new(
+                        "Content-Type",
+                        "application/octet-stream",
+                    ));
                 }
             }
         }
@@ -1636,7 +1641,7 @@ mod tests {
             FormDataField::text("name", "alice"),
             FormDataField {
                 key: "f".into(),
-                value: "/tmp/x".into(),
+                value: String::new(),
                 enabled: true,
                 is_file: true,
                 content_type: None,
@@ -1644,7 +1649,36 @@ mod tests {
         ];
         let form = build_formdata(&fields, None, &mut log).unwrap();
         assert!(form.is_some());
-        assert!(log.iter().any(|l| l.contains("form-data")));
+        assert!(log.iter().any(|l| l.contains("text=1 files=0")), "{log:?}");
+    }
+
+    #[test]
+    fn missing_body_file_fails_the_send() {
+        let file = FormDataField {
+            key: "doc".into(),
+            value: "assets/payloads/nope.xlsx".into(),
+            enabled: true,
+            is_file: true,
+            content_type: None,
+        };
+        for body_mode in [BodyMode::FormData, BodyMode::Binary] {
+            let draft = RequestDraft {
+                method: HttpMethod::Post,
+                url: "http://127.0.0.1:1/".into(),
+                body_mode,
+                body_formdata: vec![file.clone()],
+                binary_path: file.value.clone(),
+                ..Default::default()
+            };
+            let err = send_request_with_options(
+                &draft,
+                &mut VariableContext::default(),
+                SendOptions::default(),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("nope.xlsx") && err.contains("not sent"), "{err}");
+        }
     }
 
     #[test]

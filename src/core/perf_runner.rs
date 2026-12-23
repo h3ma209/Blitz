@@ -69,8 +69,9 @@ pub fn run_performance(
     ctx: &VariableContext,
     vus: u32,
     duration: Duration,
+    workspace_root: Option<&std::path::Path>,
 ) -> PerfReport {
-    run_performance_with_cancel(collection, ctx, vus, duration, None)
+    run_performance_with_cancel(collection, ctx, vus, duration, workspace_root, None)
 }
 
 /// Run collection requests concurrently for `duration` with optional cancellation flag. Blocking.
@@ -79,6 +80,7 @@ pub fn run_performance_with_cancel(
     ctx: &VariableContext,
     vus: u32,
     duration: Duration,
+    workspace_root: Option<&std::path::Path>,
     cancel: Option<Arc<AtomicBool>>,
 ) -> PerfReport {
     let reqs: Vec<RequestDraft> = ordered_requests(collection);
@@ -104,6 +106,7 @@ pub fn run_performance_with_cancel(
     let reqs = Arc::new(reqs);
     let ctx = Arc::new(ctx.clone());
     let col_auth = Arc::new(collection.auth.clone());
+    let workspace_root = workspace_root.map(std::path::Path::to_path_buf);
 
     let mut handles = Vec::new();
     for _ in 0..vus {
@@ -120,6 +123,7 @@ pub fn run_performance_with_cancel(
         let ctx = Arc::clone(&ctx);
         let col_auth = Arc::clone(&col_auth);
         let cancel = cancel.clone();
+        let workspace_root = workspace_root.clone();
         handles.push(std::thread::spawn(move || {
             let mut i = 0usize;
             let mut jar = CookieJar::default();
@@ -139,6 +143,7 @@ pub fn run_performance_with_cancel(
                         collection_auth: Some(&col_auth),
                         cookie_jar: Some(&mut jar),
                         cancel: cancel.clone(),
+                        workspace_root: workspace_root.as_deref(),
                         ..Default::default()
                     },
                 );
@@ -218,7 +223,7 @@ mod tests {
     #[test]
     fn empty_collection_noop() {
         let col = Collection::new("empty");
-        let r = run_performance(&col, &VariableContext::default(), 2, Duration::from_millis(50));
+        let r = run_performance(&col, &VariableContext::default(), 2, Duration::from_millis(50), None);
         assert_eq!(r.total_requests, 0);
     }
 
@@ -232,7 +237,7 @@ mod tests {
         };
         d.settings.timeout_ms = 200;
         col.items.push(CollectionItem::Request(d));
-        let r = run_performance(&col, &VariableContext::default(), 2, Duration::from_millis(300));
+        let r = run_performance(&col, &VariableContext::default(), 2, Duration::from_millis(300), None);
         assert!(r.total_requests > 0);
         assert!(r.errors > 0);
     }

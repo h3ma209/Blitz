@@ -716,6 +716,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             stop_on_error,
                             cancel: Some(cancel_flag),
                             progress: Some(progress_tracker.clone()),
+                            workspace_root: Some((st.data_root)().into()).filter(|p: &std::path::PathBuf| !p.as_os_str().is_empty()),
                         };
                         let mut st = st;
                         let console_feed = progress_tracker.clone();
@@ -926,6 +927,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                     }
 
                     let run_flag = cancel_flag.clone();
+                    let root = (st.data_root)();
                     spawn_forever(async move {
                         let report = tokio::task::spawn_blocking(move || {
                             run_performance_with_cancel(
@@ -933,6 +935,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 &ctx,
                                 vus,
                                 Duration::from_secs(secs),
+                                (!root.is_empty()).then_some(std::path::Path::new(&root)),
                                 Some(cancel_flag),
                             )
                         })
