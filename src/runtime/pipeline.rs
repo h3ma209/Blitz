@@ -1513,8 +1513,15 @@ pub fn send_request_with_options(
         total_ms: elapsed_ms,
     };
 
-    // 6. Post-response / tests: request → folder → collection
+    // 6. Post-response / tests: declarative captures → request → folder → collection
     check_cancelled(&opts.cancel)?;
+    if !draft.captures.is_empty() {
+        let capture_logs = crate::core::apply_captures(&draft.captures, &body, &resp_headers, ctx);
+        for line in capture_logs {
+            log.push(line.clone());
+            console.push(line);
+        }
+    }
     let assertion_script = crate::core::assertions_to_script(&draft.assertions);
     let has_post_scripts = !assertion_script.is_empty()
         || !draft.test_script.trim().is_empty()

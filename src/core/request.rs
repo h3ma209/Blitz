@@ -511,6 +511,9 @@ pub struct RequestDraft {
     /// No-code response assertions (compiled to a test script at send time).
     #[serde(default)]
     pub assertions: Vec<super::assertions::Assertion>,
+    /// Declarative response variable captures (auto-chaining into env scope).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captures: Vec<super::captures::Capture>,
 }
 
 impl Default for RequestDraft {
@@ -570,6 +573,7 @@ impl Default for RequestDraft {
             mock_match_header: String::new(),
             mock_match_name: String::new(),
             assertions: Vec::new(),
+            captures: Vec::new(),
         }
     }
 }

@@ -821,6 +821,45 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             }
                         });
                     }
+                    RunnerEvent::SavePreset {
+                        collection_id,
+                        preset,
+                    } => {
+                        let mut cols = collections();
+                        if let Some(col) = cols.iter_mut().find(|c| c.id == collection_id) {
+                            let label = preset.name.clone();
+                            if let Some(existing) = col
+                                .runner_presets
+                                .iter_mut()
+                                .find(|p| p.name.eq_ignore_ascii_case(&preset.name))
+                            {
+                                existing.request_ids = preset.request_ids;
+                                existing.iterations = preset.iterations;
+                                existing.delay_ms = preset.delay_ms;
+                                existing.data_file = preset.data_file;
+                                existing.stop_on_error = preset.stop_on_error;
+                                existing.persist_vars = preset.persist_vars;
+                                status_msg.set(format!("updated playlist «{label}»"));
+                            } else {
+                                col.runner_presets.push(preset);
+                                status_msg.set(format!("saved playlist «{label}»"));
+                            }
+                            collections.set(cols);
+                            st.persist();
+                        }
+                    }
+                    RunnerEvent::DeletePreset {
+                        collection_id,
+                        preset_id,
+                    } => {
+                        let mut cols = collections();
+                        if let Some(col) = cols.iter_mut().find(|c| c.id == collection_id) {
+                            col.runner_presets.retain(|p| p.id != preset_id);
+                            collections.set(cols);
+                            st.persist();
+                            status_msg.set("deleted playlist".into());
+                        }
+                    }
                 },
             }
         } else if (st.show_whats_new)() {

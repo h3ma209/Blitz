@@ -1260,6 +1260,123 @@ mod tests {
     }
 
     #[test]
+    fn runner_preset_playlist_with_declarative_auto_chaining() {
+        use std::io::{Read, Write};
+        use crate::core::{Capture, CaptureSource, HttpMethod, KeyValue, RunnerPreset};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let (status, headers, body) = if first_line.starts_with("POST /users ") {
+                    ("201 Created", "", r#"{"data":{"id":42}}"#)
+                } else if first_line.starts_with("POST /login?userId=42 ") {
+                    ("200 OK", "X-Auth-Token: tok-99\r\n", r#"{"ok":true}"#)
+                } else if first_line.starts_with("POST /posts ")
+                    && req.to_ascii_lowercase().contains("authorization: bearer tok-99")
+                {
+                    ("201 Created", "", r#"{"postId":7}"#)
+                } else {
+                    ("400 Bad Request", "", r#"{"error":"unexpected request"}"#)
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let mut col = Collection::new("Social");
+        let create_user = RequestDraft {
+            name: "Create User".into(),
+            method: HttpMethod::Post,
+            url: format!("http://{addr}/users"),
+            captures: vec![Capture::new("userId", CaptureSource::Body, "$.data.id")],
+            ..Default::default()
+        };
+        let login = RequestDraft {
+            name: "Login".into(),
+            method: HttpMethod::Post,
+            url: format!("http://{addr}/login?userId={{{{userId}}}}"),
+            captures: vec![Capture::new("token", CaptureSource::Header, "X-Auth-Token")],
+            ..Default::default()
+        };
+        let create_post = RequestDraft {
+            name: "Create Post".into(),
+            method: HttpMethod::Post,
+            url: format!("http://{addr}/posts"),
+            headers: vec![KeyValue::new("Authorization", "Bearer {{token}}")],
+            captures: vec![Capture::new("postId", CaptureSource::Body, "postId")],
+            ..Default::default()
+        };
+        let unrelated = RequestDraft {
+            name: "Unrelated".into(),
+            method: HttpMethod::Get,
+            url: format!("http://{addr}/unrelated"),
+            ..Default::default()
+        };
+
+        let playlist_ids = vec![create_user.id, login.id, create_post.id];
+        col.add_request(unrelated);
+        col.add_request(create_user);
+        col.add_request(login);
+        col.add_request(create_post);
+        col.runner_presets.push(RunnerPreset {
+            id: Uuid::new_v4(),
+            name: "Auth + Post Flow".into(),
+            request_ids: playlist_ids.clone(),
+            iterations: 1,
+            delay_ms: 0,
+            data_file: String::new(),
+            stop_on_error: true,
+            persist_vars: true,
+        });
+
+        // Prove persistence via JSON round-trip.
+        let json = serde_json::to_string(&col).unwrap();
+        let col_rt: Collection = serde_json::from_str(&json).unwrap();
+        assert_eq!(col_rt.runner_presets.len(), 1);
+        let preset = &col_rt.runner_presets[0];
+        assert_eq!(preset.name, "Auth + Post Flow");
+        assert_eq!(preset.request_ids, playlist_ids);
+
+        let mut ctx = VariableContext::default();
+        let mut jar = CookieJar::default();
+        let rep = run_collection_with_config(
+            &col_rt,
+            &mut ctx,
+            &mut jar,
+            None,
+            None,
+            &RunnerConfig {
+                iterations: preset.iterations,
+                delay_ms: preset.delay_ms,
+                data_file: preset.data_file.clone(),
+                selected_request_ids: preset.request_ids.clone(),
+                stop_on_error: preset.stop_on_error,
+                ..Default::default()
+            },
+        );
+        server.join().unwrap();
+
+        assert_eq!(rep.results.len(), 3);
+        assert_eq!(rep.results[0].name, "Create User");
+        assert_eq!(rep.results[1].name, "Login");
+        assert_eq!(rep.results[2].name, "Create Post");
+        assert_eq!(rep.passed_count(), 3);
+        assert_eq!(rep.failed_count(), 0);
+        assert_eq!(ctx.environment.get("userId").map(String::as_str), Some("42"));
+        assert_eq!(ctx.environment.get("token").map(String::as_str), Some("tok-99"));
+        assert_eq!(ctx.environment.get("postId").map(String::as_str), Some("7"));
+    }
+
+    #[test]
     fn progress_tracks_position_and_runs_with_set_next_request() {
         let run = |second_script: &str| {
             let mut col = Collection::new("Loop");

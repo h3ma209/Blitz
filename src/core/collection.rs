@@ -76,6 +76,30 @@ pub struct CollectionEnvOverrides {
     pub requests: HashMap<Uuid, RequestEnvOverride>,
 }
 
+fn default_one_usize() -> usize {
+    1
+}
+
+/// Saved Collection Runner playlist (named ordered subset of routes + run settings).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerPreset {
+    #[serde(default = "Uuid::new_v4")]
+    pub id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub request_ids: Vec<Uuid>,
+    #[serde(default = "default_one_usize")]
+    pub iterations: usize,
+    #[serde(default)]
+    pub delay_ms: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data_file: String,
+    #[serde(default)]
+    pub stop_on_error: bool,
+    #[serde(default)]
+    pub persist_vars: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Collection {
     pub id: Uuid,
@@ -114,6 +138,9 @@ pub struct Collection {
     /// Optional hex color for the collection icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Saved Collection Runner playlists (named ordered request subsets + run settings).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runner_presets: Vec<RunnerPreset>,
 }
 
 impl CollectionEnvOverrides {
@@ -145,6 +172,7 @@ impl Default for Collection {
             openapi_synced_mtime: None,
             icon: None,
             color: None,
+            runner_presets: vec![],
         }
     }
 }
@@ -170,6 +198,7 @@ impl Collection {
             openapi_synced_mtime: None,
             icon: None,
             color: None,
+            runner_presets: vec![],
         }
     }
 

@@ -29,37 +29,72 @@ struct GitHubRelease {
 
 /// Check if a newer version is available on GitHub Releases.
 /// Runs in background thread; returns `Some(UpdateInfo)` if check succeeds.
+/// Falls back to the `releases/latest` HTML redirect when the GitHub API is
+/// rate-limited (HTTP 403/429) or unreachable.
 pub fn check_for_updates() -> Option<UpdateInfo> {
-    let url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+    let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
     let client = reqwest::blocking::Client::builder()
         .user_agent(format!("Blitz/{CURRENT_VERSION}"))
         .timeout(Duration::from_secs(10))
         .build()
         .ok()?;
 
-    let resp = client.get(&url).send().ok()?;
-    if !resp.status().is_success() {
-        return None;
+    if let Ok(resp) = client.get(&api_url).send() {
+        if resp.status().is_success() {
+            if let Ok(release) = resp.json::<GitHubRelease>() {
+                if release.draft.unwrap_or(false) || release.prerelease.unwrap_or(false) {
+                    return None;
+                }
+                let latest_tag = release.tag_name.trim();
+                let latest_version = latest_tag.strip_prefix('v').unwrap_or(latest_tag).to_string();
+                let current_version = CURRENT_VERSION.to_string();
+                let has_update = is_newer_version(&current_version, &latest_version);
+                return Some(UpdateInfo {
+                    current_version,
+                    latest_version,
+                    release_url: release.html_url,
+                    release_name: release.name.unwrap_or_else(|| latest_tag.to_string()),
+                    has_update,
+                });
+            }
+        }
     }
 
-    let release: GitHubRelease = resp.json().ok()?;
-    if release.draft.unwrap_or(false) || release.prerelease.unwrap_or(false) {
-        return None;
-    }
+    // Fallback: follow-disabled redirect on github.com avoids the 60 req/hr unauthenticated API limit.
+    check_for_updates_via_redirect()
+}
 
-    let latest_tag = release.tag_name.trim();
+fn check_for_updates_via_redirect() -> Option<UpdateInfo> {
+    let redirect_client = reqwest::blocking::Client::builder()
+        .user_agent(format!("Blitz/{CURRENT_VERSION}"))
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let url = format!("https://github.com/{GITHUB_REPO}/releases/latest");
+    let resp = redirect_client.head(&url).send().ok()?;
+    let location = resp.headers().get(reqwest::header::LOCATION)?.to_str().ok()?;
+    let latest_tag = parse_latest_tag_from_location(location)?;
     let latest_version = latest_tag.strip_prefix('v').unwrap_or(latest_tag).to_string();
     let current_version = CURRENT_VERSION.to_string();
-
     let has_update = is_newer_version(&current_version, &latest_version);
-
     Some(UpdateInfo {
         current_version,
         latest_version,
-        release_url: release.html_url,
-        release_name: release.name.unwrap_or_else(|| latest_tag.to_string()),
-    has_update,
+        release_url: format!("https://github.com/{GITHUB_REPO}/releases/tag/{latest_tag}"),
+        release_name: format!("Blitz {latest_tag}"),
+        has_update,
     })
+}
+
+fn parse_latest_tag_from_location(location: &str) -> Option<&str> {
+    let tag = location.rsplit("/releases/tag/").next()?;
+    let tag = tag.split(['?', '#']).next()?.trim();
+    if tag.is_empty() || tag == location {
+        None
+    } else {
+        Some(tag)
+    }
 }
 
 /// Compare semver components (e.g. "0.1.0" vs "0.2.0" or "0.1.1").
@@ -87,7 +122,18 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 
 /// Return the canonical release asset filename for the current OS/architecture.
 pub fn platform_asset_name() -> &'static str {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        "Blitz-macos-arm64.dmg"
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        "Blitz-macos-x86_64.dmg"
+    }
+    #[cfg(all(
+        target_os = "macos",
+        not(any(target_arch = "aarch64", target_arch = "x86_64"))
+    ))]
     {
         "Blitz-macos-arm64.dmg"
     }
@@ -99,6 +145,19 @@ pub fn platform_asset_name() -> &'static str {
     {
         "blitz-linux-x86_64.tar.gz"
     }
+}
+
+/// Probe whether `dir` is writable by creating and immediately removing a hidden temp file.
+#[allow(dead_code)]
+fn ensure_dir_writable(dir: &Path) -> Result<(), String> {
+    let probe = dir.join(format!(".blitz-write-test-{}", std::process::id()));
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&probe)
+        .map_err(|e| format!("target directory '{}' is not writable: {e}", dir.display()))?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
 }
 
 /// Verify `bytes` against the expected SHA-256 entry for `asset_name` inside a `SHA256SUMS` manifest.
@@ -469,8 +528,14 @@ fn install_and_restart_macos(installer_path: &Path) -> Result<(), String> {
         }
     });
 
+    // Verify parent directory is writable before exiting so we never silently relaunch the old app.
+    if let Some(parent) = target_app.parent() {
+        ensure_dir_writable(parent)?;
+    }
+
     // Write supervisor restart script that waits for old process to exit, swaps app bundle, and launches new one
     let script_path = std::env::temp_dir().join(format!("blitz-updater-{pid}.sh"));
+    let log_path = std::env::temp_dir().join("blitz-updater.log");
     let backup_path = PathBuf::from(format!("{}.old", target_app.display()));
     let script_content = format!(
         r#"#!/bin/bash
@@ -478,6 +543,10 @@ PID={pid}
 STAGED={staged}
 TARGET={target}
 BACKUP={backup}.$$
+LOG={log}
+
+exec >>"$LOG" 2>&1
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] macOS update start pid=$PID target=$TARGET"
 
 for i in $(seq 1 100); do
     if ! kill -0 "$PID" 2>/dev/null; then
@@ -486,23 +555,41 @@ for i in $(seq 1 100); do
     sleep 0.1
 done
 
+HAD_BACKUP=0
 if [ -d "$TARGET" ]; then
-    mv "$TARGET" "$BACKUP" 2>/dev/null || rm -rf "$TARGET" 2>/dev/null
+    if mv "$TARGET" "$BACKUP"; then
+        HAD_BACKUP=1
+    else
+        echo "ERROR: failed to move existing bundle to backup"
+        rm -rf "$STAGED"
+        open -a "$TARGET" || open "$TARGET"
+        rm -f "$0"
+        exit 1
+    fi
 fi
 
-cp -R "$STAGED" "$TARGET" 2>/dev/null || rsync -a "$STAGED/" "$TARGET/" 2>/dev/null
-xattr -cr "$TARGET" 2>/dev/null || true
+if cp -R "$STAGED" "$TARGET" || rsync -a "$STAGED/" "$TARGET/"; then
+    xattr -cr "$TARGET" || true
+    rm -rf "$BACKUP"
+    echo "SUCCESS: installed $TARGET"
+else
+    echo "ERROR: copy failed; restoring backup"
+    rm -rf "$TARGET"
+    if [ "$HAD_BACKUP" -eq 1 ]; then
+        mv "$BACKUP" "$TARGET" || true
+    fi
+fi
 
-rm -rf "$BACKUP" 2>/dev/null || true
-rm -rf "$STAGED" 2>/dev/null || true
-rm -f "$0" 2>/dev/null || true
+rm -rf "$STAGED"
+rm -f "$0"
 
-open -a "$TARGET" 2>/dev/null || open "$TARGET" 2>/dev/null
+open -a "$TARGET" || open "$TARGET"
 "#,
         pid = pid,
         staged = shell_single_quote(&staged_app),
         target = shell_single_quote(&target_app),
-        backup = shell_single_quote(&backup_path)
+        backup = shell_single_quote(&backup_path),
+        log = shell_single_quote(&log_path)
     );
 
     std::fs::write(&script_path, script_content).map_err(|e| format!("write updater script: {e}"))?;
@@ -543,13 +630,22 @@ fn install_and_restart_linux(installer_path: &Path) -> Result<(), String> {
         dirs::home_dir().map(|h| h.join(".local/bin/blitz")).unwrap_or_else(|| PathBuf::from("/usr/local/bin/blitz"))
     });
 
+    if let Some(parent) = target_bin.parent() {
+        ensure_dir_writable(parent)?;
+    }
+
     let script_path = std::env::temp_dir().join(format!("blitz-updater-{pid}.sh"));
+    let log_path = std::env::temp_dir().join("blitz-updater.log");
     let script_content = format!(
         r#"#!/bin/bash
 PID={pid}
 STAGED={staged}
 TARGET={target}
 STAGEDIR={stage_dir}
+LOG={log}
+
+exec >>"$LOG" 2>&1
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] linux update start pid=$PID target=$TARGET"
 
 for i in $(seq 1 100); do
     if ! kill -0 "$PID" 2>/dev/null; then
@@ -558,17 +654,23 @@ for i in $(seq 1 100); do
     sleep 0.1
 done
 
-cp "$STAGED" "$TARGET" 2>/dev/null
-chmod +x "$TARGET" 2>/dev/null
-rm -rf "$STAGEDIR" 2>/dev/null
-rm -f "$0" 2>/dev/null
+TMP_TARGET="${{TARGET}}.new.$$"
+if cp "$STAGED" "$TMP_TARGET" && chmod +x "$TMP_TARGET" && mv -f "$TMP_TARGET" "$TARGET"; then
+    echo "SUCCESS: installed $TARGET"
+else
+    echo "ERROR: failed to replace $TARGET"
+    rm -f "$TMP_TARGET"
+fi
+rm -rf "$STAGEDIR"
+rm -f "$0"
 
 nohup "$TARGET" >/dev/null 2>&1 &
 "#,
         pid = pid,
         staged = shell_single_quote(&staged_bin),
         target = shell_single_quote(&target_bin),
-        stage_dir = shell_single_quote(&stage_dir)
+        stage_dir = shell_single_quote(&stage_dir),
+        log = shell_single_quote(&log_path)
     );
 
     std::fs::write(&script_path, script_content).map_err(|e| format!("write updater script: {e}"))?;
@@ -609,30 +711,52 @@ fn install_and_restart_windows(installer_path: &Path) -> Result<(), String> {
 
     let staged_exe = stage_dir.join("blitz.exe");
     let target_exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    if let Some(parent) = target_exe.parent() {
+        ensure_dir_writable(parent)?;
+    }
     let staged_bat = bat_safe_path(&staged_exe)?;
     let target_bat = bat_safe_path(&target_exe)?;
 
     let bat_path = std::env::temp_dir().join(format!("blitz-updater-{pid}.bat"));
+    let log_path = std::env::temp_dir().join("blitz-updater.log");
+    let log_bat = bat_safe_path(&log_path)?;
     let bat_content = format!(
         r#"@echo off
 set PID={pid}
 set "STAGED={staged}"
 set "TARGET={target}"
+set "LOG={log}"
+set RETRIES=0
+
+echo [%DATE% %TIME%] windows update start pid=%PID% target=%TARGET%>>"%LOG%"
 
 :waitloop
 tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
 if not errorlevel 1 (
-    timeout /T 1 /NOBREAK >NUL
+    ping -n 2 127.0.0.1 >NUL
     goto waitloop
 )
 
-copy /Y "%STAGED%" "%TARGET%" >NUL
+:copyloop
+copy /Y "%STAGED%" "%TARGET%" >>"%LOG%" 2>&1
+if errorlevel 1 (
+    set /a RETRIES+=1
+    if %RETRIES% LSS 10 (
+        ping -n 2 127.0.0.1 >NUL
+        goto copyloop
+    )
+    echo ERROR: copy failed after %RETRIES% retries>>"%LOG%"
+) else (
+    echo SUCCESS: installed %TARGET%>>"%LOG%"
+)
+
 start "" "%TARGET%"
 del "%~f0" & exit
 "#,
         pid = pid,
         staged = staged_bat,
-        target = target_bat
+        target = target_bat,
+        log = log_bat
     );
 
     std::fs::write(&bat_path, bat_content).map_err(|e| format!("write bat: {e}"))?;
@@ -706,5 +830,31 @@ mod tests {
             seen.insert(d.as_secs());
         }
         assert!(seen.len() > 1, "expected randomized delays");
+    }
+
+    #[test]
+    fn test_parse_latest_tag_from_location() {
+        assert_eq!(
+            parse_latest_tag_from_location("https://github.com/h3ma209/Blitz/releases/tag/v0.2.49"),
+            Some("v0.2.49")
+        );
+        assert_eq!(
+            parse_latest_tag_from_location(
+                "https://github.com/h3ma209/Blitz/releases/tag/v0.2.50?ref=app"
+            ),
+            Some("v0.2.50")
+        );
+        assert_eq!(
+            parse_latest_tag_from_location("https://github.com/h3ma209/Blitz/releases"),
+            None
+        );
+    }
+
+    #[test]
+    fn test_ensure_dir_writable_temp() {
+        let dir = std::env::temp_dir().join(format!("blitz-wr-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(ensure_dir_writable(&dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

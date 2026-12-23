@@ -8,6 +8,7 @@ pub mod assertions;
 pub mod assets;
 pub mod auth_extra;
 pub mod capture_proxy;
+pub mod captures;
 pub mod cli_runner;
 pub mod cloud_sync;
 pub mod codegen;
@@ -57,6 +58,7 @@ pub use assertions::{
 pub use assets::{
     copy_file_to_assets, ensure_assets_dir, resolve_asset_path, DEFAULT_ASSETS_DIR,
 };
+pub use captures::{apply_captures, extract_capture, upsert_capture, Capture, CaptureSource};
 pub use capture_proxy::{
     interceptor_limits_blurb, start_capture_proxy, CaptureProxyHandle, CapturedRequest,
 };
@@ -75,7 +77,7 @@ pub use collection::{
     save_request_to_collections, search_highlight_term, sort_collections, sort_collections_by,
     sort_items_by, sort_parent_node_by, trash_collection, valid_move_destinations,
     AncestorAuthOrigin, Collection, CollectionItem, CollectionSortMode, Folder, MoveDestination,
-    ParsedTreeQuery, SearchKindFilter, TreeRow, TreeRowKind,
+    ParsedTreeQuery, RunnerPreset, SearchKindFilter, TreeRow, TreeRowKind,
 };
 pub use console::{push_console, ConsoleLevel, ConsoleLine, CONSOLE_MAX};
 pub use cookies::{Cookie, CookieJar};

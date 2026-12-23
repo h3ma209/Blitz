@@ -797,6 +797,10 @@ fn list_mcp_tools() -> Vec<JsonValue> {
                     "screenshots_dir": {
                         "type": "string",
                         "description": "Optional folder for the PNGs (a timestamped subfolder is created). Defaults to the system temp folder."
+                    },
+                    "preset": {
+                        "type": "string",
+                        "description": "Optional saved playlist name or UUID to execute instead of the full collection."
                     }
                 },
                 "required": ["collection"]
@@ -1768,6 +1772,95 @@ fn list_mcp_tools() -> Vec<JsonValue> {
                     }
                 },
                 "required": ["url"]
+            }
+        }),
+        json!({
+            "name": "blitz_list_runner_presets",
+            "description": "Lists saved Collection Runner playlists (RunnerPreset) for a collection.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": {
+                        "type": "string",
+                        "description": "UUID or name of the collection."
+                    }
+                },
+                "required": ["collection"]
+            }
+        }),
+        json!({
+            "name": "blitz_save_runner_preset",
+            "description": "Creates or updates a saved Collection Runner playlist (ordered subset of requests + run settings) on a collection.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string", "description": "UUID or name of the collection." },
+                    "name": { "type": "string", "description": "Playlist name (updates existing if case-insensitive match)." },
+                    "request_ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Ordered list of request UUIDs to include in the playlist."
+                    },
+                    "iterations": { "type": "integer", "description": "Optional iteration count (default 1)." },
+                    "delay_ms": { "type": "integer", "description": "Optional delay between requests in ms (default 0)." },
+                    "data_file": { "type": "string", "description": "Optional path to CSV/JSON iteration data file." },
+                    "stop_on_error": { "type": "boolean", "description": "Optional stop on first error (default false)." },
+                    "persist_vars": { "type": "boolean", "description": "Optional persist captured variables back to environment (default true)." }
+                },
+                "required": ["collection", "name", "request_ids"]
+            }
+        }),
+        json!({
+            "name": "blitz_delete_runner_preset",
+            "description": "Deletes a saved Collection Runner playlist by UUID or name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string", "description": "UUID or name of the collection." },
+                    "preset": { "type": "string", "description": "Playlist UUID or name." }
+                },
+                "required": ["collection", "preset"]
+            }
+        }),
+        json!({
+            "name": "blitz_list_captures",
+            "description": "Lists declarative auto-chaining response capture rules on a saved request.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "request_id": { "type": "string", "description": "UUID or name of the request." }
+                },
+                "required": ["request_id"]
+            }
+        }),
+        json!({
+            "name": "blitz_upsert_capture",
+            "description": "Adds or updates a declarative auto-chaining capture rule on a saved request so a response field/header/cookie is automatically saved into an environment variable.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "request_id": { "type": "string", "description": "UUID or name of the request." },
+                    "var_name": { "type": "string", "description": "Target variable name without braces (e.g. userId, token)." },
+                    "source": {
+                        "type": "string",
+                        "enum": ["body", "header", "cookie"],
+                        "description": "Response source (default 'body')."
+                    },
+                    "path": { "type": "string", "description": "JSONPath/dot-path for body (e.g. $.data.id), header name, or cookie name." }
+                },
+                "required": ["request_id", "var_name", "path"]
+            }
+        }),
+        json!({
+            "name": "blitz_delete_capture",
+            "description": "Deletes a declarative auto-chaining capture rule from a saved request by var_name or capture UUID.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "request_id": { "type": "string", "description": "UUID or name of the request." },
+                    "var_name": { "type": "string", "description": "Variable name or capture rule UUID to remove." }
+                },
+                "required": ["request_id", "var_name"]
             }
         }),
         json!({
@@ -2891,21 +2984,47 @@ fn execute_mcp_tool_with_store(
             ctx.collection = run_col.variables_map();
             ctx.environment = resolve_env_map(&snapshot, args.get("environment").and_then(|e| e.as_str()))?;
 
+            let preset_opt = args
+                .get("preset")
+                .and_then(|p| p.as_str())
+                .map(|q| {
+                    target_col
+                        .runner_presets
+                        .iter()
+                        .find(|p| p.name.eq_ignore_ascii_case(q) || p.id.to_string() == q)
+                        .cloned()
+                        .ok_or_else(|| format!("Playlist '{q}' not found in collection '{}'", target_col.name))
+                })
+                .transpose()?;
+
             let iterations = args
                 .get("iterations")
                 .and_then(|i| i.as_u64())
+                .or_else(|| preset_opt.as_ref().map(|p| p.iterations as u64))
                 .unwrap_or(1)
                 .clamp(1, 50) as usize;
             let delay_ms = args
                 .get("delay_ms")
                 .and_then(|d| d.as_u64())
+                .or_else(|| preset_opt.as_ref().map(|p| p.delay_ms))
                 .unwrap_or(0)
                 .clamp(0, 5_000);
 
             let cfg = RunnerConfig {
                 iterations,
                 delay_ms,
-                data_file: String::new(),
+                data_file: preset_opt
+                    .as_ref()
+                    .map(|p| p.data_file.clone())
+                    .unwrap_or_default(),
+                selected_request_ids: preset_opt
+                    .as_ref()
+                    .map(|p| p.request_ids.clone())
+                    .unwrap_or_default(),
+                stop_on_error: preset_opt
+                    .as_ref()
+                    .map(|p| p.stop_on_error)
+                    .unwrap_or(false),
                 workspace_root: Some(store.root().to_path_buf()),
                 ..Default::default()
             };
@@ -4889,6 +5008,232 @@ fn execute_mcp_tool_with_store(
             });
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
         }
+        "blitz_list_runner_presets" => {
+            let col_query = args
+                .get("collection")
+                .and_then(|c| c.as_str())
+                .ok_or_else(|| "Missing required parameter 'collection'".to_string())?;
+            let col = snapshot
+                .collections
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(col_query) || c.id.to_string() == col_query)
+                .ok_or_else(|| format!("Collection '{col_query}' not found"))?;
+            let out = json!({
+                "collection": col.name,
+                "collection_id": col.id.to_string(),
+                "presets": col.runner_presets,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
+        "blitz_save_runner_preset" => {
+            let col_query = args
+                .get("collection")
+                .and_then(|c| c.as_str())
+                .ok_or_else(|| "Missing required parameter 'collection'".to_string())?;
+            let name = args
+                .get("name")
+                .and_then(|n| n.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "Missing required parameter 'name'".to_string())?
+                .to_string();
+            let raw_ids = args
+                .get("request_ids")
+                .and_then(|r| r.as_array())
+                .ok_or_else(|| "Missing required array parameter 'request_ids'".to_string())?;
+            let mut request_ids = Vec::with_capacity(raw_ids.len());
+            for item in raw_ids {
+                let s = item
+                    .as_str()
+                    .ok_or_else(|| "Each request_id must be a UUID string".to_string())?;
+                let id = Uuid::parse_str(s)
+                    .map_err(|e| format!("Invalid request UUID '{s}': {e}"))?;
+                request_ids.push(id);
+            }
+            let iterations = args
+                .get("iterations")
+                .and_then(|i| i.as_u64())
+                .unwrap_or(1)
+                .max(1) as usize;
+            let delay_ms = args.get("delay_ms").and_then(|d| d.as_u64()).unwrap_or(0);
+            let data_file = args
+                .get("data_file")
+                .and_then(|d| d.as_str())
+                .unwrap_or("")
+                .to_string();
+            let stop_on_error = args
+                .get("stop_on_error")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(false);
+            let persist_vars = args
+                .get("persist_vars")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(true);
+
+            let mut snapshot = snapshot;
+            let col = snapshot
+                .collections
+                .iter_mut()
+                .find(|c| c.name.eq_ignore_ascii_case(col_query) || c.id.to_string() == col_query)
+                .ok_or_else(|| format!("Collection '{col_query}' not found"))?;
+            let (action, preset) = if let Some(existing) = col
+                .runner_presets
+                .iter_mut()
+                .find(|p| p.name.eq_ignore_ascii_case(&name))
+            {
+                existing.name = name;
+                existing.request_ids = request_ids;
+                existing.iterations = iterations;
+                existing.delay_ms = delay_ms;
+                existing.data_file = data_file;
+                existing.stop_on_error = stop_on_error;
+                existing.persist_vars = persist_vars;
+                ("updated", existing.clone())
+            } else {
+                let p = crate::core::RunnerPreset {
+                    id: Uuid::new_v4(),
+                    name,
+                    request_ids,
+                    iterations,
+                    delay_ms,
+                    data_file,
+                    stop_on_error,
+                    persist_vars,
+                };
+                col.runner_presets.push(p.clone());
+                ("created", p)
+            };
+            let col_name = col.name.clone();
+            store.save(&snapshot).map_err(|e| format!("Save snapshot: {e}"))?;
+            let out = json!({
+                "status": "ok",
+                "action": action,
+                "collection": col_name,
+                "preset": preset,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
+        "blitz_delete_runner_preset" => {
+            let col_query = args
+                .get("collection")
+                .and_then(|c| c.as_str())
+                .ok_or_else(|| "Missing required parameter 'collection'".to_string())?;
+            let preset_query = args
+                .get("preset")
+                .and_then(|p| p.as_str())
+                .ok_or_else(|| "Missing required parameter 'preset'".to_string())?;
+            let mut snapshot = snapshot;
+            let col = snapshot
+                .collections
+                .iter_mut()
+                .find(|c| c.name.eq_ignore_ascii_case(col_query) || c.id.to_string() == col_query)
+                .ok_or_else(|| format!("Collection '{col_query}' not found"))?;
+            let before = col.runner_presets.len();
+            col.runner_presets
+                .retain(|p| !p.name.eq_ignore_ascii_case(preset_query) && p.id.to_string() != preset_query);
+            if col.runner_presets.len() == before {
+                return Err(format!("Playlist '{preset_query}' not found in collection '{}'", col.name));
+            }
+            let col_name = col.name.clone();
+            let remaining = col.runner_presets.len();
+            store.save(&snapshot).map_err(|e| format!("Save snapshot: {e}"))?;
+            let out = json!({
+                "status": "ok",
+                "action": "deleted",
+                "collection": col_name,
+                "remaining": remaining,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
+        "blitz_list_captures" => {
+            let req_query = args
+                .get("request_id")
+                .and_then(|r| r.as_str())
+                .ok_or_else(|| "Missing required parameter 'request_id'".to_string())?;
+            let (_, req) = find_request_by_id_or_name(&snapshot.collections, req_query, None)?;
+            let out = json!({
+                "request_id": req.id.to_string(),
+                "request_name": req.name,
+                "captures": req.captures,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
+        "blitz_upsert_capture" => {
+            let req_query = args
+                .get("request_id")
+                .and_then(|r| r.as_str())
+                .ok_or_else(|| "Missing required parameter 'request_id'".to_string())?;
+            let var_name = args
+                .get("var_name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter 'var_name'".to_string())?;
+            let path = args
+                .get("path")
+                .and_then(|p| p.as_str())
+                .ok_or_else(|| "Missing required parameter 'path'".to_string())?;
+            let source = match args.get("source").and_then(|s| s.as_str()).unwrap_or("body") {
+                "header" => crate::core::CaptureSource::Header,
+                "cookie" => crate::core::CaptureSource::Cookie,
+                _ => crate::core::CaptureSource::Body,
+            };
+            let mut snapshot = snapshot;
+            let (_, mut req) = find_request_by_id_or_name(&snapshot.collections, req_query, None)?;
+            let inserted = crate::core::upsert_capture(&mut req.captures, var_name, source, path);
+            let mut saved = false;
+            for col in &mut snapshot.collections {
+                if col.update_request(req.clone()) {
+                    saved = true;
+                    break;
+                }
+            }
+            if !saved {
+                return Err(format!("Failed to update request '{req_query}'"));
+            }
+            store.save(&snapshot).map_err(|e| format!("Save snapshot: {e}"))?;
+            let out = json!({
+                "status": "ok",
+                "action": if inserted { "created" } else { "updated" },
+                "request_id": req.id.to_string(),
+                "captures": req.captures,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
+        "blitz_delete_capture" => {
+            let req_query = args
+                .get("request_id")
+                .and_then(|r| r.as_str())
+                .ok_or_else(|| "Missing required parameter 'request_id'".to_string())?;
+            let target = args
+                .get("var_name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Missing required parameter 'var_name'".to_string())?;
+            let mut snapshot = snapshot;
+            let (_, mut req) = find_request_by_id_or_name(&snapshot.collections, req_query, None)?;
+            let before = req.captures.len();
+            req.captures
+                .retain(|c| c.var_name != target && c.id.to_string() != target);
+            if req.captures.len() == before {
+                return Err(format!("Capture '{target}' not found on request '{}'", req.name));
+            }
+            let mut saved = false;
+            for col in &mut snapshot.collections {
+                if col.update_request(req.clone()) {
+                    saved = true;
+                    break;
+                }
+            }
+            if !saved {
+                return Err(format!("Failed to update request '{req_query}'"));
+            }
+            store.save(&snapshot).map_err(|e| format!("Save snapshot: {e}"))?;
+            let out = json!({
+                "status": "ok",
+                "action": "deleted",
+                "request_id": req.id.to_string(),
+                "captures": req.captures,
+            });
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+        }
         "blitz_lint_collection" => {
             let col_opt = args.get("collection").and_then(|c| c.as_str());
             let target_cols: Vec<Collection> = if let Some(col_query) = col_opt {
@@ -6061,7 +6406,13 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "blitz_move_item"));
         assert!(tools.iter().any(|t| t["name"] == "blitz_duplicate_item"));
         assert!(tools.iter().any(|t| t["name"] == "blitz_sort_collection"));
-        assert_eq!(tools.len(), 53);
+        assert!(tools.iter().any(|t| t["name"] == "blitz_list_runner_presets"));
+        assert!(tools.iter().any(|t| t["name"] == "blitz_save_runner_preset"));
+        assert!(tools.iter().any(|t| t["name"] == "blitz_delete_runner_preset"));
+        assert!(tools.iter().any(|t| t["name"] == "blitz_list_captures"));
+        assert!(tools.iter().any(|t| t["name"] == "blitz_upsert_capture"));
+        assert!(tools.iter().any(|t| t["name"] == "blitz_delete_capture"));
+        assert_eq!(tools.len(), 59);
     }
 
     #[test]

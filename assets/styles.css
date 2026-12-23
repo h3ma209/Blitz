@@ -7815,6 +7815,34 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
   max-height: none;
 }
 
+.runner-dual-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+.runner-dual-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 6px;
+}
+
+.runner-dual-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
 .runner-stage-page .runner-output-pane {
   min-height: 0;
   gap: 10px;

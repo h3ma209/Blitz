@@ -1,5 +1,45 @@
 [
   {
+    "version": "0.2.50",
+    "date": "2026-12-23",
+    "headline": "Saved Runner Playlists, Auto-Chaining Captures & Reliable Auto-Updater",
+    "summary": "Two-column Collection Runner with saved playlists, declarative no-code response captures with 6 new MCP tools, and critical auto-updater fixes for macOS Intel, GitHub rate limits, write-permission detection, and non-silent swap errors across all 3 OSes.",
+    "sections": [
+      {
+        "title": "Reliable Auto-Updater (macOS, Linux & Windows)",
+        "kind": "fix",
+        "items": [
+          "Fixed macOS Intel (x86_64) builds downloading the arm64 DMG instead of Blitz-macos-x86_64.dmg",
+          "Added redirect-based fallback to check_for_updates() so unauthenticated GitHub API rate limits (HTTP 403/429) never block update detection",
+          "Verified target directory writability before exiting so permission-protected installs fall back to opening the installer instead of silently relaunching the old version",
+          "Added update logs ($TMPDIR/blitz-updater.log / %TEMP%\\blitz-updater.log), macOS backup restore on failure, atomic Linux binary replacement, and Windows copy retries without timeout stdin errors"
+        ]
+      },
+      {
+        "title": "Saved Runner Playlists & Two-Column Split",
+        "kind": "feature",
+        "action": "runner",
+        "action_label": "Open Runner",
+        "items": [
+          "Redesigned Collection Runner selection into a two-column split: left Selected Queue (drag-and-drop, ↑/↓ reorder buttons, remove, open) and right All Requests grouped by folder with inline folder checkboxes and checked/total counts",
+          "New runs start with nothing selected by default on open or collection switch; clicking anywhere on a request row or its checkbox toggles selection",
+          "Save, load, and delete named playlists (RunnerPreset) per collection preserving exact ordered request IDs, iterations, delay, data file, stop-on-error, and persist-vars settings"
+        ]
+      },
+      {
+        "title": "Declarative Auto-Chaining Captures & MCP Tools",
+        "kind": "feature",
+        "action": "request",
+        "action_label": "Open Request",
+        "items": [
+          "Added no-code Capture rules on requests (Body JSONPath/dot-path, Header, or Cookie) that automatically store extracted values in environment variables after each response — standalone and in Collection Runner",
+          "Added one-click Auto-chain button in the JSONPath match bar of Response Viewer to bind the value and save the capture rule directly onto the active request",
+          "Added 6 new MCP tools (blitz_list_runner_presets, blitz_save_runner_preset, blitz_delete_runner_preset, blitz_list_captures, blitz_upsert_capture, blitz_delete_capture) plus optional preset parameter on blitz_run_collection"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.49",
     "date": "2026-12-23",
     "headline": "Postman Assertions, Dynamic Variables, Timers, MCP Screenshots & Git Asset Sync",

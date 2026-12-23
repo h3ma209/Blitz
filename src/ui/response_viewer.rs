@@ -146,6 +146,7 @@ pub fn ResponseViewer(
     on_save_example: EventHandler<()>,
     #[props(default)] on_auto_assert: EventHandler<()>,
     #[props(default)] on_set_variable: EventHandler<(String, String)>,
+    #[props(default)] on_capture_variable: EventHandler<(String, crate::core::CaptureSource, String)>,
     #[props(default)] on_apply_fix: EventHandler<DiagnosisFix>,
 ) -> Element {
     let (init_tab, init_body_mode) = resp_tab_from_default(default_tab);
@@ -725,6 +726,9 @@ pub fn ResponseViewer(
                                             let copy_val = extracted_raw.clone();
                                             let bind_val = extracted_raw;
                                             let bind_var = suggested_var.clone();
+                                            let chain_var = suggested_var.clone();
+                                            let chain_path = filter_text.clone();
+                                            let chain_val = bind_val.clone();
                                             rsx! {
                                                 div {
                                                     class: "jsonpath-status status-ok jsonpath-status-row",
@@ -763,6 +767,25 @@ pub fn ResponseViewer(
                                                                 });
                                                             },
                                                             "→ {{{{{suggested_var}}}}}"
+                                                        }
+                                                        button {
+                                                            class: "btn btn-sm btn-ghost",
+                                                            r#type: "button",
+                                                            title: "Always auto-capture '{filter_text}' into {{{{{suggested_var}}}}} after this request runs (auto-chaining)",
+                                                            onclick: move |_| {
+                                                                on_set_variable.call((chain_var.clone(), chain_val.clone()));
+                                                                on_capture_variable.call((
+                                                                    chain_var.clone(),
+                                                                    crate::core::CaptureSource::Body,
+                                                                    chain_path.clone(),
+                                                                ));
+                                                                bound_feedback.set(Some(format!("chained {chain_var}")));
+                                                                spawn(async move {
+                                                                    tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+                                                                    bound_feedback.set(None);
+                                                                });
+                                                            },
+                                                            "Auto-chain"
                                                         }
                                                     }
                                                 }

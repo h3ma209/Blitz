@@ -4479,6 +4479,30 @@ pub fn Workbench() -> Element {
                                                 draft.set(d);
                                                 status_msg.set(msg);
                                             },
+                                            on_capture_variable: move |(name, source, path): (String, crate::core::CaptureSource, String)| {
+                                                let mut d = draft();
+                                                let inserted = crate::core::upsert_capture(&mut d.captures, &name, source, &path);
+                                                let mut tabs = open_tabs();
+                                                if let Some(slot) = tabs.iter_mut().find(|t| t.id == d.id) {
+                                                    *slot = d.clone();
+                                                    open_tabs.set(tabs);
+                                                }
+                                                let mut cols = collections();
+                                                let mut updated = false;
+                                                for col in cols.iter_mut() {
+                                                    if col.update_request(d.clone()) {
+                                                        updated = true;
+                                                        break;
+                                                    }
+                                                }
+                                                if updated {
+                                                    collections.set(cols);
+                                                    st.persist();
+                                                }
+                                                draft.set(d);
+                                                let verb = if inserted { "added" } else { "updated" };
+                                                status_msg.set(format!("auto-chain {verb}: {{{{{name}}}}} ← {path}"));
+                                            },
                                             on_set_variable: move |(name, value): (String, String)| {
                                                 let mut st = st;
                                                 if let Some(id) = active_env_id() {

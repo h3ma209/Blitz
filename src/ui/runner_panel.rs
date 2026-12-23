@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use super::{SelectMenu, SelectOption};
 use uuid::Uuid;
 
-use crate::core::{Collection, CollectionItem, Environment, HttpMethod, RequestDraft, RequestProtocol};
+use crate::core::{Collection, CollectionItem, Environment, HttpMethod, RequestDraft, RequestProtocol, RunnerPreset};
 use crate::runtime::{
     load_data_rows, ordered_requests_with_folders, parse_data_rows, to_html, to_junit_xml, RunnerItemResult,
     RunnerProgressSnapshot, RunnerReport,
@@ -30,6 +30,14 @@ pub enum RunnerEvent {
         data_file: String,
         stop_on_error: bool,
         persist_vars: bool,
+    },
+    SavePreset {
+        collection_id: Uuid,
+        preset: RunnerPreset,
+    },
+    DeletePreset {
+        collection_id: Uuid,
+        preset_id: Uuid,
     },
 }
 
@@ -347,7 +355,17 @@ pub fn RunnerPanel(
     // Selected folder paths; empty = all folders. A path covers its whole subtree.
     let mut folder_scope = use_signal(|| recorded.and_then(|r| r.folder.clone()).into_iter().collect::<Vec<String>>());
     let mut collapsed_folders = use_signal(HashSet::<String>::new);
-    let mut excluded_ids = use_signal(HashSet::<Uuid>::new);
+    let initial_excluded: HashSet<Uuid> = selected_id
+        .or_else(|| collections.first().map(|c| c.id))
+        .and_then(|cid| collections.iter().find(|c| c.id == cid))
+        .map(|col| {
+            ordered_requests_with_folders(col)
+                .into_iter()
+                .map(|(_, r)| r.id)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut excluded_ids = use_signal(move || initial_excluded);
     let mut custom_order = use_signal(Vec::<Uuid>::new);
     let mut dragging_id = use_signal(|| None::<Uuid>);
     let mut drop_target_id = use_signal(|| None::<Uuid>);
@@ -366,6 +384,7 @@ pub fn RunnerPanel(
     let mut stop_on_error = use_signal(|| false);
     // Headless runs do not write variables back.
     let mut persist_vars = use_signal(|| recorded.is_none());
+    let mut preset_name = use_signal(String::new);
     let mut right_tab = use_signal(|| usize::from(running)); // 0 = Sequence, 1 = Results
     let mut queue_scroll_row = use_signal(|| 0usize);
     let mut split_drag = use_signal(|| None::<(f64, f64)>); // (start x, start width)
@@ -384,6 +403,13 @@ pub fn RunnerPanel(
     let all_rows = active_col
         .map(ordered_requests_with_folders)
         .unwrap_or_default();
+    let all_row_ids: Vec<Uuid> = all_rows.iter().map(|(_, r)| r.id).collect();
+    let mut folder_req_ids: HashMap<String, Vec<Uuid>> = HashMap::new();
+    for (fp, req) in &all_rows {
+        if !fp.is_empty() {
+            folder_req_ids.entry(fp.clone()).or_default().push(req.id);
+        }
+    }
 
     let scope = folder_scope();
     let scoped_rows: Vec<(String, RequestDraft)> = all_rows
@@ -489,13 +515,26 @@ pub fn RunnerPanel(
                             class: "runner-select".to_string(),
                             aria_label: "Collection".to_string(),
                             value: sel_col().map(|id| id.to_string()).unwrap_or_default(),
-                            on_change: move |v: String| {
-                                if let Ok(id) = Uuid::parse_str(&v) {
-                                    sel_col.set(Some(id));
-                                    folder_scope.set(Vec::new());
-                                    collapsed_folders.set(HashSet::new());
-                                    excluded_ids.set(HashSet::new());
-                                    custom_order.set(Vec::new());
+                            on_change: {
+                                let cols_for_switch = collections.clone();
+                                move |v: String| {
+                                    if let Ok(id) = Uuid::parse_str(&v) {
+                                        sel_col.set(Some(id));
+                                        folder_scope.set(Vec::new());
+                                        collapsed_folders.set(HashSet::new());
+                                        let all_excl: HashSet<Uuid> = cols_for_switch
+                                            .iter()
+                                            .find(|c| c.id == id)
+                                            .map(|col| {
+                                                ordered_requests_with_folders(col)
+                                                    .into_iter()
+                                                    .map(|(_, r)| r.id)
+                                                    .collect()
+                                            })
+                                            .unwrap_or_default();
+                                        excluded_ids.set(all_excl);
+                                        custom_order.set(Vec::new());
+                                    }
                                 }
                             },
                             options: collections.iter().map(|c| SelectOption::new(c.id.to_string(), c.name.clone())).collect::<Vec<_>>(),
@@ -924,6 +963,99 @@ pub fn RunnerPanel(
                                 }
                             }
 
+                            div { class: "runner-preset-bar", style: "margin-bottom: 8px; flex-wrap: wrap; gap: 6px; align-items: center;",
+                                if let Some(col) = active_col {
+                                    for preset in col.runner_presets.iter() {
+                                        {
+                                            let p_load = preset.clone();
+                                            let p_del_id = preset.id;
+                                            let p_col_id = col.id;
+                                            let all_vis = all_row_ids.clone();
+                                            let label = format!("{} ({})", preset.name, preset.request_ids.len());
+                                            rsx! {
+                                                span {
+                                                    key: "preset-{preset.id}",
+                                                    style: "display: inline-flex; align-items: center; gap: 2px;",
+                                                    button {
+                                                        class: "runner-preset-chip",
+                                                        r#type: "button",
+                                                        title: "Load playlist '{preset.name}'",
+                                                        onclick: move |_| {
+                                                            let allowed: HashSet<Uuid> = p_load.request_ids.iter().copied().collect();
+                                                            let excl: HashSet<Uuid> = all_vis
+                                                                .iter()
+                                                                .copied()
+                                                                .filter(|id| !allowed.contains(id))
+                                                                .collect();
+                                                            folder_scope.set(Vec::new());
+                                                            custom_order.set(p_load.request_ids.clone());
+                                                            excluded_ids.set(excl);
+                                                            iterations.set(p_load.iterations.max(1));
+                                                            delay_ms.set(p_load.delay_ms);
+                                                            data_file.set(p_load.data_file.clone());
+                                                            stop_on_error.set(p_load.stop_on_error);
+                                                            persist_vars.set(p_load.persist_vars);
+                                                            preset_name.set(p_load.name.clone());
+                                                        },
+                                                        "{label}"
+                                                    }
+                                                    button {
+                                                        class: "runner-preset-chip",
+                                                        r#type: "button",
+                                                        title: "Delete playlist '{preset.name}'",
+                                                        onclick: move |_| {
+                                                            on_event.call(RunnerEvent::DeletePreset {
+                                                                collection_id: p_col_id,
+                                                                preset_id: p_del_id,
+                                                            });
+                                                        },
+                                                        "×"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                input {
+                                    class: "runner-queue-search",
+                                    style: "max-width: 170px; padding: 3px 8px; font-size: 12px;",
+                                    r#type: "text",
+                                    placeholder: "Playlist name…",
+                                    value: "{preset_name()}",
+                                    oninput: move |evt| preset_name.set(evt.value()),
+                                }
+                                button {
+                                    class: "runner-preset-chip",
+                                    r#type: "button",
+                                    disabled: sel_col().is_none() || selected_ids.is_empty() || preset_name().trim().is_empty(),
+                                    title: "Save current selected routes, order, and run settings as a reusable playlist",
+                                    onclick: {
+                                        let sel_vec = selected_ids.clone();
+                                        move |_| {
+                                            if let Some(col_id) = sel_col() {
+                                                let name = preset_name().trim().to_string();
+                                                if !name.is_empty() && !sel_vec.is_empty() {
+                                                    on_event.call(RunnerEvent::SavePreset {
+                                                        collection_id: col_id,
+                                                        preset: RunnerPreset {
+                                                            id: Uuid::new_v4(),
+                                                            name,
+                                                            request_ids: sel_vec.clone(),
+                                                            iterations: iterations().max(1),
+                                                            delay_ms: delay_ms(),
+                                                            data_file: data_file(),
+                                                            stop_on_error: stop_on_error(),
+                                                            persist_vars: persist_vars(),
+                                                        },
+                                                    });
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Save Playlist"
+                                }
+                            }
+
                             div { class: "runner-queue-toolbar",
                                 input {
                                     class: "runner-queue-search",
@@ -1055,183 +1187,321 @@ pub fn RunnerPanel(
                             }
 
                             {
+                                let selected_queue: Vec<(usize, String, RequestDraft)> = ordered_queue
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, (_, r))| !excluded_ids().contains(&r.id))
+                                    .map(|(idx, (fp, r))| (idx, fp.clone(), r.clone()))
+                                    .collect();
+                                let selected_orig_positions: Vec<usize> =
+                                    selected_queue.iter().map(|(idx, _, _)| *idx).collect();
                                 let q_len = displayed_queue.len();
                                 let (q_start, q_end) = crate::ui::list_window(q_len, queue_scroll_row(), 100, 120);
                                 let top_pad = q_start * 30;
                                 let bot_pad = q_len.saturating_sub(q_end) * 30;
                                 rsx! {
-                                    div {
-                                        class: "runner-req-checklist",
-                                        onscroll: move |evt: Event<ScrollData>| {
-                                            if q_len <= 100 {
-                                                return;
+                                    div { class: "runner-dual-split",
+                                        // LEFT COLUMN: Selected execution queue (drag & drop + up/down buttons + remove)
+                                        div { class: "runner-dual-col",
+                                            div { class: "runner-dual-col-head",
+                                                span { "Selected Queue ({selected_queue.len()})" }
+                                                span { class: "hint", "Drag or ↑↓ to reorder" }
                                             }
-                                            let row = (evt.data().scroll_top() / 30.0) as usize;
-                                            let bucket = (row / 30) * 30;
-                                            if queue_scroll_row() != bucket {
-                                                queue_scroll_row.set(bucket);
-                                            }
-                                        },
-                                        if displayed_queue.is_empty() {
-                                            div { class: "runner-queue-empty", "No matching requests in scope." }
-                                        } else {
-                                            {
-                                                let slice: Vec<_> = displayed_queue.into_iter().skip(q_start).take(q_end - q_start).collect();
-                                                rsx! {
-                                                    if top_pad > 0 {
-                                                        div { style: "height: {top_pad}px; flex-shrink: 0;" }
-                                                    }
-                                            for (pos, fp, req) in slice {
-                                                {
-                                                    let rid = req.id;
-                                                    let checked = !excluded_ids().contains(&rid);
-                                                    let is_drag = dragging_id() == Some(rid);
-                                                    let is_drop = drop_target_id() == Some(rid) && dragging_id() != Some(rid);
-                                                    let badge = if req.protocol == RequestProtocol::Http {
-                                                        req.method.as_str()
-                                                    } else {
-                                                        req.protocol.badge_label()
-                                                    };
-                                                    let m_cls = method_badge_class(badge);
-                                                    let has_tests = !req.test_script.trim().is_empty();
-                                                    let has_pre = !req.pre_request_script.trim().is_empty();
-                                                    let total_len = ordered_ids.len();
-                                                    let row_cls = match (checked, is_drag, is_drop) {
-                                                        (_, true, _) => "runner-req-row is-dragging",
-                                                        (_, _, true) => "runner-req-row is-drop-target",
-                                                        (false, _, _) => "runner-req-row is-dim",
-                                                        (true, false, false) => "runner-req-row",
-                                                    };
-                                                    let move_up = {
-                                                        let mut move_fn = move_in_order.clone();
-                                                        move |evt: Event<MouseData>| {
-                                                            evt.stop_propagation();
-                                                            evt.prevent_default();
-                                                            if pos > 0 {
-                                                                move_fn(rid, pos - 1);
-                                                            }
-                                                        }
-                                                    };
-                                                    let move_dn = {
-                                                        let mut move_fn = move_in_order.clone();
-                                                        move |evt: Event<MouseData>| {
-                                                            evt.stop_propagation();
-                                                            evt.prevent_default();
-                                                            if pos + 1 < total_len {
-                                                                move_fn(rid, pos + 1);
-                                                            }
-                                                        }
-                                                    };
-                                                    let handle_drop = {
-                                                        let mut move_fn = move_in_order.clone();
-                                                        move |evt: Event<DragData>| {
-                                                            evt.prevent_default();
-                                                            evt.stop_propagation();
-                                                            if let Some(src) = dragging_id() {
-                                                                if src != rid {
-                                                                    move_fn(src, pos);
-                                                                }
-                                                            }
-                                                            dragging_id.set(None);
-                                                            drop_target_id.set(None);
-                                                        }
-                                                    };
-                                                    let cur_col_id = sel_col().unwrap_or_default();
-                                                    rsx! {
-                                                        div {
-                                                            key: "{rid}-{pos}",
-                                                            class: "{row_cls}",
-                                                            draggable: "true",
-                                                            ondragstart: move |evt| {
-                                                                evt.stop_propagation();
-                                                                dragging_id.set(Some(rid));
-                                                                let _ = evt.data.data_transfer().set_data(
-                                                                    "text/plain",
-                                                                    &rid.to_string(),
-                                                                );
-                                                            },
-                                                            ondragover: move |evt| {
-                                                                if dragging_id().is_some_and(|s| s != rid) {
+                                            div { class: "runner-req-checklist",
+                                                if selected_queue.is_empty() {
+                                                    div { class: "runner-queue-empty", "No requests selected. Click items on the right →" }
+                                                } else {
+                                                    for (sel_pos, (orig_pos, fp, req)) in selected_queue.into_iter().enumerate() {
+                                                        {
+                                                            let rid = req.id;
+                                                            let is_drag = dragging_id() == Some(rid);
+                                                            let is_drop = drop_target_id() == Some(rid) && dragging_id() != Some(rid);
+                                                            let badge = if req.protocol == RequestProtocol::Http {
+                                                                req.method.as_str()
+                                                            } else {
+                                                                req.protocol.badge_label()
+                                                            };
+                                                            let m_cls = method_badge_class(badge);
+                                                            let has_tests = !req.test_script.trim().is_empty();
+                                                            let has_pre = !req.pre_request_script.trim().is_empty();
+                                                            let sel_len = selected_orig_positions.len();
+                                                            let prev_orig = (sel_pos > 0).then(|| selected_orig_positions[sel_pos - 1]);
+                                                            let next_orig = (sel_pos + 1 < sel_len).then(|| selected_orig_positions[sel_pos + 1]);
+                                                            let row_cls = match (is_drag, is_drop) {
+                                                                (true, _) => "runner-req-row is-dragging",
+                                                                (_, true) => "runner-req-row is-drop-target",
+                                                                (false, false) => "runner-req-row",
+                                                            };
+                                                            let move_up = {
+                                                                let mut move_fn = move_in_order.clone();
+                                                                move |evt: Event<MouseData>| {
+                                                                    evt.stop_propagation();
                                                                     evt.prevent_default();
-                                                                    drop_target_id.set(Some(rid));
+                                                                    if let Some(target_pos) = prev_orig {
+                                                                        move_fn(rid, target_pos);
+                                                                    }
                                                                 }
-                                                            },
-                                                            ondragleave: move |_| {
-                                                                if drop_target_id() == Some(rid) {
+                                                            };
+                                                            let move_dn = {
+                                                                let mut move_fn = move_in_order.clone();
+                                                                move |evt: Event<MouseData>| {
+                                                                    evt.stop_propagation();
+                                                                    evt.prevent_default();
+                                                                    if let Some(target_pos) = next_orig {
+                                                                        move_fn(rid, target_pos);
+                                                                    }
+                                                                }
+                                                            };
+                                                            let handle_drop = {
+                                                                let mut move_fn = move_in_order.clone();
+                                                                move |evt: Event<DragData>| {
+                                                                    evt.prevent_default();
+                                                                    evt.stop_propagation();
+                                                                    if let Some(src) = dragging_id() {
+                                                                        if src != rid {
+                                                                            move_fn(src, orig_pos);
+                                                                        }
+                                                                    }
+                                                                    dragging_id.set(None);
                                                                     drop_target_id.set(None);
                                                                 }
-                                                            },
-                                                            ondragend: move |_| {
-                                                                dragging_id.set(None);
-                                                                drop_target_id.set(None);
-                                                            },
-                                                            ondrop: handle_drop,
-                                                            span { class: "runner-drag-handle", title: "Drag to reorder", "⋮⋮" }
-                                                            input {
-                                                                r#type: "checkbox",
-                                                                checked,
-                                                                onclick: move |evt| evt.stop_propagation(),
-                                                                onchange: move |evt| {
-                                                                    let mut set = excluded_ids();
-                                                                    if evt.checked() {
-                                                                        set.remove(&rid);
-                                                                    } else {
-                                                                        set.insert(rid);
-                                                                    }
-                                                                    excluded_ids.set(set);
-                                                                }
-                                                            }
-                                                            span { class: "runner-req-idx", "{pos + 1}" }
-                                                            span { class: "method-badge method-{m_cls}", "{badge}" }
-                                                            span { class: "runner-req-label",
-                                                                if !fp.is_empty() {
-                                                                    span { class: "runner-req-folder", "{fp} / " }
-                                                                }
-                                                                "{req.name}"
-                                                            }
-                                                            if has_pre {
-                                                                span { class: "runner-mini-tag", "pre" }
-                                                            }
-                                                            if has_tests {
-                                                                span { class: "runner-mini-tag test", "tests" }
-                                                            }
-                                                            div { class: "runner-row-actions",
-                                                                button {
-                                                                    class: "runner-row-btn",
-                                                                    r#type: "button",
-                                                                    title: "Move up",
-                                                                    disabled: pos == 0,
-                                                                    onclick: move_up,
-                                                                    super::icons::ActionIcon { name: "arrow-up", size: 13 }
-                                                                }
-                                                                button {
-                                                                    class: "runner-row-btn",
-                                                                    r#type: "button",
-                                                                    title: "Move down",
-                                                                    disabled: pos + 1 >= total_len,
-                                                                    onclick: move_dn,
-                                                                    super::icons::ActionIcon { name: "arrow-down", size: 13 }
-                                                                }
-                                                                button {
-                                                                    class: "runner-row-btn",
-                                                                    r#type: "button",
-                                                                    title: "Open request in workbench",
-                                                                    onclick: move |evt| {
+                                                            };
+                                                            let cur_col_id = sel_col().unwrap_or_default();
+                                                            rsx! {
+                                                                div {
+                                                                    key: "sel-{rid}-{sel_pos}",
+                                                                    class: "{row_cls}",
+                                                                    draggable: "true",
+                                                                    ondragstart: move |evt| {
                                                                         evt.stop_propagation();
-                                                                        on_event.call(RunnerEvent::OpenRequest {
-                                                                            collection_id: cur_col_id,
-                                                                            request_id: rid,
-                                                                        });
+                                                                        dragging_id.set(Some(rid));
+                                                                        let _ = evt.data.data_transfer().set_data(
+                                                                            "text/plain",
+                                                                            &rid.to_string(),
+                                                                        );
                                                                     },
-                                                                    super::icons::ActionIcon { name: "arrow-up-right", size: 13 }
+                                                                    ondragover: move |evt| {
+                                                                        if dragging_id().is_some_and(|s| s != rid) {
+                                                                            evt.prevent_default();
+                                                                            drop_target_id.set(Some(rid));
+                                                                        }
+                                                                    },
+                                                                    ondragleave: move |_| {
+                                                                        if drop_target_id() == Some(rid) {
+                                                                            drop_target_id.set(None);
+                                                                        }
+                                                                    },
+                                                                    ondragend: move |_| {
+                                                                        dragging_id.set(None);
+                                                                        drop_target_id.set(None);
+                                                                    },
+                                                                    ondrop: handle_drop,
+                                                                    span { class: "runner-drag-handle", title: "Drag to reorder", "⋮⋮" }
+                                                                    span { class: "runner-req-idx", "{sel_pos + 1}" }
+                                                                    span { class: "method-badge method-{m_cls}", "{badge}" }
+                                                                    span { class: "runner-req-label",
+                                                                        if !fp.is_empty() {
+                                                                            span { class: "runner-req-folder", "{fp} / " }
+                                                                        }
+                                                                        "{req.name}"
+                                                                    }
+                                                                    if has_pre {
+                                                                        span { class: "runner-mini-tag", "pre" }
+                                                                    }
+                                                                    if has_tests {
+                                                                        span { class: "runner-mini-tag test", "tests" }
+                                                                    }
+                                                                    div { class: "runner-row-actions",
+                                                                        button {
+                                                                            class: "runner-row-btn",
+                                                                            r#type: "button",
+                                                                            title: "Move up",
+                                                                            disabled: sel_pos == 0,
+                                                                            onclick: move_up,
+                                                                            super::icons::ActionIcon { name: "arrow-up", size: 13 }
+                                                                        }
+                                                                        button {
+                                                                            class: "runner-row-btn",
+                                                                            r#type: "button",
+                                                                            title: "Move down",
+                                                                            disabled: sel_pos + 1 >= sel_len,
+                                                                            onclick: move_dn,
+                                                                            super::icons::ActionIcon { name: "arrow-down", size: 13 }
+                                                                        }
+                                                                        button {
+                                                                            class: "runner-row-btn",
+                                                                            r#type: "button",
+                                                                            title: "Remove from queue",
+                                                                            onclick: move |evt| {
+                                                                                evt.stop_propagation();
+                                                                                let mut set = excluded_ids();
+                                                                                set.insert(rid);
+                                                                                excluded_ids.set(set);
+                                                                            },
+                                                                            super::icons::ActionIcon { name: "close", size: 13 }
+                                                                        }
+                                                                        button {
+                                                                            class: "runner-row-btn",
+                                                                            r#type: "button",
+                                                                            title: "Open request in workbench",
+                                                                            onclick: move |evt| {
+                                                                                evt.stop_propagation();
+                                                                                on_event.call(RunnerEvent::OpenRequest {
+                                                                                    collection_id: cur_col_id,
+                                                                                    request_id: rid,
+                                                                                });
+                                                                            },
+                                                                            super::icons::ActionIcon { name: "arrow-up-right", size: 13 }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
-                                                    if bot_pad > 0 {
-                                                        div { style: "height: {bot_pad}px; flex-shrink: 0;" }
+                                        }
+
+                                        // RIGHT COLUMN: All available requests grouped by folder
+                                        div { class: "runner-dual-col",
+                                            div { class: "runner-dual-col-head",
+                                                span { "All Requests ({q_len})" }
+                                                span { class: "hint", "Click to include" }
+                                            }
+                                            div {
+                                                class: "runner-req-checklist",
+                                                onscroll: move |evt: Event<ScrollData>| {
+                                                    if q_len <= 100 {
+                                                        return;
+                                                    }
+                                                    let row = (evt.data().scroll_top() / 30.0) as usize;
+                                                    let bucket = (row / 30) * 30;
+                                                    if queue_scroll_row() != bucket {
+                                                        queue_scroll_row.set(bucket);
+                                                    }
+                                                },
+                                                if displayed_queue.is_empty() {
+                                                    div { class: "runner-queue-empty", "No matching requests in scope." }
+                                                } else {
+                                                    {
+                                                        let slice: Vec<_> = displayed_queue.into_iter().skip(q_start).take(q_end - q_start).collect();
+                                                        let mut prev_fp: Option<String> = None;
+                                                        rsx! {
+                                                            if top_pad > 0 {
+                                                                div { style: "height: {top_pad}px; flex-shrink: 0;" }
+                                                            }
+                                                            for (pos, fp, req) in slice {
+                                                                {
+                                                                    let show_folder_header = !fp.is_empty() && prev_fp.as_deref() != Some(fp.as_str());
+                                                                    prev_fp = Some(fp.clone());
+                                                                    let f_ids = folder_req_ids.get(&fp).cloned().unwrap_or_default();
+                                                                    let f_total = f_ids.len();
+                                                                    let excl_now = excluded_ids();
+                                                                    let f_checked_count = f_ids.iter().filter(|id| !excl_now.contains(id)).count();
+                                                                    let f_all_checked = f_total > 0 && f_checked_count == f_total;
+                                                                    let f_ids_toggle = f_ids;
+                                                                    let rid = req.id;
+                                                                    let checked = !excluded_ids().contains(&rid);
+                                                                    let badge = if req.protocol == RequestProtocol::Http {
+                                                                        req.method.as_str()
+                                                                    } else {
+                                                                        req.protocol.badge_label()
+                                                                    };
+                                                                    let m_cls = method_badge_class(badge);
+                                                                    let has_tests = !req.test_script.trim().is_empty();
+                                                                    let has_pre = !req.pre_request_script.trim().is_empty();
+                                                                    let row_cls = if checked {
+                                                                        "runner-req-row"
+                                                                    } else {
+                                                                        "runner-req-row is-dim"
+                                                                    };
+                                                                    let cur_col_id = sel_col().unwrap_or_default();
+                                                                    rsx! {
+                                                                        Fragment {
+                                                                            key: "all-{rid}-{pos}",
+                                                                            if show_folder_header {
+                                                                                div {
+                                                                                    class: "runner-folder-row",
+                                                                                    style: "display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-top: 4px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 12px; opacity: 0.9;",
+                                                                                    input {
+                                                                                        r#type: "checkbox",
+                                                                                        checked: f_all_checked,
+                                                                                        onclick: move |evt| evt.stop_propagation(),
+                                                                                        onchange: move |_| {
+                                                                                            let mut set = excluded_ids();
+                                                                                            if f_all_checked {
+                                                                                                for id in &f_ids_toggle {
+                                                                                                    set.insert(*id);
+                                                                                                }
+                                                                                            } else {
+                                                                                                for id in &f_ids_toggle {
+                                                                                                    set.remove(id);
+                                                                                                }
+                                                                                            }
+                                                                                            excluded_ids.set(set);
+                                                                                        }
+                                                                                    }
+                                                                                    span { class: "tree-icon tree-icon-folder", aria_hidden: "true" }
+                                                                                    span { "{fp}" }
+                                                                                    span { class: "hint", style: "margin-left: auto; font-weight: 400;", "{f_checked_count}/{f_total}" }
+                                                                                }
+                                                                            }
+                                                                            div {
+                                                                                class: "{row_cls}",
+                                                                                style: "cursor: pointer;",
+                                                                                onclick: move |_| {
+                                                                                    let mut set = excluded_ids();
+                                                                                    if !set.remove(&rid) {
+                                                                                        set.insert(rid);
+                                                                                    }
+                                                                                    excluded_ids.set(set);
+                                                                                },
+                                                                                input {
+                                                                                    r#type: "checkbox",
+                                                                                    checked,
+                                                                                    onclick: move |evt| evt.stop_propagation(),
+                                                                                    onchange: move |evt| {
+                                                                                        let mut set = excluded_ids();
+                                                                                        if evt.checked() {
+                                                                                            set.remove(&rid);
+                                                                                        } else {
+                                                                                            set.insert(rid);
+                                                                                        }
+                                                                                        excluded_ids.set(set);
+                                                                                    }
+                                                                                }
+                                                                                span { class: "method-badge method-{m_cls}", "{badge}" }
+                                                                                span { class: "runner-req-label", "{req.name}" }
+                                                                                if has_pre {
+                                                                                    span { class: "runner-mini-tag", "pre" }
+                                                                                }
+                                                                                if has_tests {
+                                                                                    span { class: "runner-mini-tag test", "tests" }
+                                                                                }
+                                                                                div { class: "runner-row-actions",
+                                                                                    button {
+                                                                                        class: "runner-row-btn",
+                                                                                        r#type: "button",
+                                                                                        title: "Open request in workbench",
+                                                                                        onclick: move |evt| {
+                                                                                            evt.stop_propagation();
+                                                                                            on_event.call(RunnerEvent::OpenRequest {
+                                                                                                collection_id: cur_col_id,
+                                                                                                request_id: rid,
+                                                                                            });
+                                                                                        },
+                                                                                        super::icons::ActionIcon { name: "arrow-up-right", size: 13 }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            if bot_pad > 0 {
+                                                                div { style: "height: {bot_pad}px; flex-shrink: 0;" }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
