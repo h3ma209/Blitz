@@ -27,6 +27,7 @@ pub fn CollectionEditor(
     environments: Vec<Environment>,
     vars: VariableContext,
     active_env_id: Option<Uuid>,
+    data_root: String,
     on_change: EventHandler<Collection>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -701,6 +702,7 @@ pub fn CollectionEditor(
                                                 iterations: runner_iterations(),
                                                 delay_ms: runner_delay(),
                                                 data_file: runner_data_file(),
+                                                workspace_root: Some(data_root.clone().into()).filter(|p: &std::path::PathBuf| !p.as_os_str().is_empty()),
                                                 stop_on_error: runner_stop_on_error(),
                                                 ..Default::default()
                                             };

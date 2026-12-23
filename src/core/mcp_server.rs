@@ -1917,6 +1917,7 @@ fn execute_mcp_tool_with_store(
                 cookie_jar: Some(&mut jar),
                 inherited_pre,
                 inherited_post,
+                workspace_root: Some(store.root()),
                 ..Default::default()
             };
 
@@ -2083,6 +2084,7 @@ fn execute_mcp_tool_with_store(
             let mut jar = snapshot.cookies.clone();
             let send_opts = SendOptions {
                 cookie_jar: Some(&mut jar),
+                workspace_root: Some(store.root()),
                 ..Default::default()
             };
 
@@ -2778,6 +2780,7 @@ fn execute_mcp_tool_with_store(
                 iterations,
                 delay_ms,
                 data_file: String::new(),
+                workspace_root: Some(store.root().to_path_buf()),
                 ..Default::default()
             };
             let mut jar = snapshot.cookies.clone();
@@ -2883,6 +2886,7 @@ fn execute_mcp_tool_with_store(
                                 &mut ctx,
                                 SendOptions {
                                     cookie_jar: Some(&mut jar),
+                                    workspace_root: Some(store.root()),
                                     ..Default::default()
                                 },
                             ).map_err(|e| format!("Execute request to capture response: {e}"))?;
@@ -2987,7 +2991,7 @@ fn execute_mcp_tool_with_store(
                 }
             }
 
-            let report = run_performance(&perf_col, &ctx, vus, std::time::Duration::from_secs(duration_secs));
+            let report = run_performance(&perf_col, &ctx, vus, std::time::Duration::from_secs(duration_secs), Some(store.root()));
 
             let total = report.total_requests;
             let dur_actual = report.duration_secs.max(1);
