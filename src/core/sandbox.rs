@@ -191,11 +191,77 @@ impl HostHooks for SandboxHooks {
 
 /// Sleep until the next timer is due, then run pending promise callbacks so that
 /// `await new Promise(r => setTimeout(r, ms))` continues.
+/// Total timer wait per script is capped at [`MAX_CLOCK_WAIT`] so a typo cannot hang a run.
 fn np_wait_native(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let ms = args.get_or_undefined(0).to_number(ctx)?.clamp(0.0, 1e9);
-    std::thread::sleep(Duration::from_millis(ms as u64));
+    let raw = args.get_or_undefined(0).to_number(ctx)?;
+    let ms = if raw.is_finite() { raw.max(0.0) } else { 0.0 };
+    let req = Duration::from_millis(ms.min(MAX_CLOCK_WAIT.as_millis() as f64 + 1.0) as u64);
+    let (reads, slept) = CLOCK_USE.get();
+    let remaining = MAX_CLOCK_WAIT.saturating_sub(slept);
+    if req > remaining {
+        return Err(boa_engine::JsError::from_opaque(JsValue::from(js_string!(
+            format!(
+                "setTimeout wait limit ({}s) exceeded",
+                MAX_CLOCK_WAIT.as_secs()
+            )
+        ))));
+    }
+    if !req.is_zero() {
+        let start = std::time::Instant::now();
+        std::thread::sleep(req);
+        CLOCK_USE.set((reads, slept + start.elapsed()));
+    }
     ctx.run_jobs();
     Ok(JsValue::undefined())
+}
+
+/// True when `script` contains the identifier `await` outside comments and string literals.
+fn has_await_keyword(script: &str) -> bool {
+    let bytes = script.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            }
+            q @ (b'\'' | b'"' | b'`') => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                    } else if bytes[i] == q {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b if b.is_ascii_alphabetic() || b == b'_' || b == b'$' => {
+                let start = i;
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+                {
+                    i += 1;
+                }
+                if &bytes[start..i] == b"await" {
+                    return true;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    false
 }
 
 pub fn run_js_sandbox_ex(
@@ -1385,7 +1451,7 @@ blitz.request.toString = pm.request.toString;
     // IIFE keeps `var` / `function` off the reused realm. Newline before close so a trailing `//` comment cannot swallow it.
     // Strip heavy read-only fields before serializing and null out `__np` inside an IIFE so multi-MB response/request payloads are never pinned in JS_REALM.
     // Top-level `await` needs an async wrapper; other scripts keep running synchronously.
-    let (open, close) = if sanitized_script.contains("await") {
+    let (open, close) = if has_await_keyword(&sanitized_script) {
         ("(async function(){", "})().catch(function(e){ __np_asyncError = { error: e }; });")
     } else {
         ("(function(){", "})();")
@@ -2705,6 +2771,23 @@ mod tests {
         assert!(failed.error.as_deref().is_some_and(|e| e.contains("late")), "{:?}", failed.error);
         let next = run_js_sandbox("1;", "pre-request", &mut ctx, None);
         assert!(next.error.is_none(), "{:?}", next.error);
+    }
+
+    #[test]
+    fn set_timeout_limit_rejects_huge_wait_and_await_ignores_comments() {
+        assert!(!has_await_keyword("// please await response\nvar x = 'await';"));
+        assert!(!has_await_keyword("/* await */ var awaiting = 1;"));
+        assert!(has_await_keyword("await Promise.resolve(1);"));
+
+        let mut ctx = VariableContext::default();
+        let out = run_js_sandbox("setTimeout(() => {}, 99999999);", "pre-request", &mut ctx, None);
+        assert!(
+            out.error
+                .as_deref()
+                .is_some_and(|e| e.contains("wait limit")),
+            "{:?}",
+            out.error
+        );
     }
 
     #[test]
