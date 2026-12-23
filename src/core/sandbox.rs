@@ -16,6 +16,7 @@
 //! - `blitz.execution.setNextRequest` / `skipRequest`
 //! - `blitz.info` — eventName / requestName / iteration stubs
 //! - `blitz.visualizer.set` — simple `{{key}}` / `{{data}}`
+//! - `setTimeout` / `clearTimeout` — the script ends once every timer has run
 //! - `console.log/warn/error/info` → console panel
 //! - `CryptoJS.SHA256` / `HmacSHA256` (+ Hex / Base64) — host-backed subset
 //! - `require` — stub; `crypto-js` → CryptoJS; else empty object + warn
@@ -142,6 +143,7 @@ fn register_host_fns(context: &mut Context) -> Result<(), String> {
         ("__np_atob", 1, np_atob_native),
         ("__np_utf8_to_hex", 1, np_utf8_to_hex_native),
         ("__np_hex_to_utf8", 1, np_hex_to_utf8_native),
+        ("__np_wait", 1, np_wait_native),
     ] {
         context
             .register_global_callable(js_string!(name), arity, NativeFunction::from_fn_ptr(f))
@@ -177,6 +179,26 @@ impl HostHooks for SandboxHooks {
         }
         chrono::Utc::now().timestamp_millis()
     }
+}
+
+/// Sleep until the next timer is due, then run pending promise callbacks so that
+/// `await new Promise(r => setTimeout(r, ms))` continues.
+fn np_wait_native(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let ms = args.get_or_undefined(0).to_number(ctx)?.clamp(0.0, 1e9);
+    let wait = Duration::from_millis(ms as u64);
+    let (reads, slept) = CLOCK_USE.get();
+    if slept + wait > MAX_SCRIPT_WAIT {
+        return Err(boa_engine::JsNativeError::error()
+            .with_message(format!(
+                "setTimeout: a script can wait at most {} seconds in total",
+                MAX_SCRIPT_WAIT.as_secs()
+            ))
+            .into());
+    }
+    std::thread::sleep(wait);
+    CLOCK_USE.set((reads, slept + wait));
+    ctx.run_jobs();
+    Ok(JsValue::undefined())
 }
 
 pub fn run_js_sandbox_ex(
@@ -323,6 +345,27 @@ function __np_lookupVar(key) {{
   }} catch (e) {{}}
   if (__np.vault && Object.prototype.hasOwnProperty.call(__np.vault, key)) return __np.vault[key];
   return undefined;
+}}
+var __np_timers = [];
+var __np_timerSeq = 0;
+function setTimeout(fn, ms) {{
+  if (typeof fn !== "function") throw new TypeError("setTimeout: callback must be a function");
+  var id = ++__np_timerSeq;
+  __np_timers.push({{ id: id, due: Date.now() + Math.max(1, Number(ms) || 0), fn: fn, args: Array.prototype.slice.call(arguments, 2) }});
+  return id;
+}}
+function clearTimeout(id) {{
+  __np_timers = __np_timers.filter(function(t) {{ return t.id !== id; }});
+}}
+function __np_runTimers() {{
+  __np_wait(0);
+  while (__np_timers.length) {{
+    var next = __np_timers.reduce(function(a, b) {{ return b.due < a.due ? b : a; }});
+    clearTimeout(next.id);
+    __np_wait(next.due - Date.now());
+    next.fn.apply(undefined, next.args);
+    __np_wait(0);
+  }}
 }}
 var __reqHdrs = [];
 if (__np.requestHeaders) {{
@@ -1213,7 +1256,7 @@ blitz.request.toString = pm.request.toString;
     // IIFE keeps `var` / `function` off the reused realm. Newline before close so a trailing `//` comment cannot swallow it.
     // Strip heavy read-only fields before serializing and null out `__np` inside an IIFE so multi-MB response/request payloads are never pinned in JS_REALM.
     let full = format!(
-        "{prelude}\n(function(){{\n{sanitized_script}\n}})();\n(function(){{ if (__np) {{ delete __np.response; delete __np.requestBodyRaw; delete __np.requestHeaders; delete __np.iterationData; }} var out = JSON.stringify(__np); __np = null; return out; }})();"
+        "{prelude}\n(function(){{\n{sanitized_script}\n}})();\n__np_runTimers();\n(function(){{ if (__np) {{ delete __np.response; delete __np.requestBodyRaw; delete __np.requestHeaders; delete __np.iterationData; }} var out = JSON.stringify(__np); __np = null; return out; }})();"
     );
 
     let eval_result = JS_REALM.with(|ptr| {
@@ -1223,6 +1266,8 @@ blitz.request.toString = pm.request.toString;
             Ok(val) => Ok(js_to_string(context, &val)),
             Err(e) => {
                 let _ = context.eval(Source::from_bytes(b"__np = null;"));
+                // Leftover promise callbacks must not run inside the next script.
+                context.run_jobs();
                 Err(format!("{phase}: JS error: {e}"))
             }
         };
@@ -2293,6 +2338,46 @@ mod tests {
             assert!(start.elapsed().as_millis() >= 2990, "{clock}: {:?}", start.elapsed());
             // Napping, not spinning: far fewer reads than the loop limit.
             assert!(CLOCK_USE.get().1.as_millis() > 2000, "{clock} did not sleep");
+        }
+    }
+
+    #[test]
+    fn set_timeout_delays_the_end_of_the_script() {
+        let mut ctx = VariableContext::default();
+        let start = std::time::Instant::now();
+        let out = run_js_sandbox(
+            r#"
+            var order = [];
+            setTimeout(function(x) {
+                order.push(x);
+                setTimeout(function() { pm.variables.set("order", order.join(",")); }, 100);
+            }, 200, "late");
+            setTimeout(() => order.push("early"), 50);
+            clearTimeout(setTimeout(() => order.push("cancelled"), 10));
+            (async () => { await new Promise(r => setTimeout(r, 100)); order.push("awaited"); })();
+            order.push("sync");
+            "#,
+            "pre-request",
+            &mut ctx,
+            None,
+        );
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert!(start.elapsed().as_millis() >= 299, "{:?}", start.elapsed());
+        assert_eq!(ctx.get("order"), Some("sync,early,awaited,late"));
+    }
+
+    #[test]
+    fn set_timeout_reports_errors_and_too_long_waits() {
+        for (script, expected) in [
+            ("setTimeout(() => { throw new Error('boom'); }, 1);", "boom"),
+            ("setTimeout(() => {}, 61000);", "at most 60 seconds"),
+        ] {
+            let mut ctx = VariableContext::default();
+            let out = run_js_sandbox(script, "pre-request", &mut ctx, None);
+            assert!(out.error.as_deref().is_some_and(|e| e.contains(expected)), "{:?}", out.error);
+            // The next script on this thread starts without old timers.
+            let next = run_js_sandbox("1;", "pre-request", &mut ctx, None);
+            assert!(next.error.is_none(), "{:?}", next.error);
         }
     }
 
