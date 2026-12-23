@@ -326,7 +326,25 @@ fn auth_label(t: AuthType) -> &'static str {
 }
 
 /// Inject auth headers (Basic / Bearer / API Key). Digest handled at HTTP layer.
+/// As in Postman, the Auth tab replaces an `Authorization` header typed by hand: sending both
+/// makes servers pick the stale one.
 fn inject_auth(draft: &mut RequestDraft, log: &mut Vec<String>) {
+    let typed = draft.headers.len();
+    inject_auth_headers(draft, log);
+    let is_auth = |h: &KeyValue| h.key.trim().eq_ignore_ascii_case("authorization");
+    if draft.headers[typed..].iter().any(is_auth) {
+        let mut i = 0;
+        draft.headers.retain(|h| {
+            i += 1;
+            i > typed || !is_auth(h)
+        });
+        if i > draft.headers.len() {
+            log.push("auth: replaced the Authorization header from the Headers tab".into());
+        }
+    }
+}
+
+fn inject_auth_headers(draft: &mut RequestDraft, log: &mut Vec<String>) {
     match draft.auth.auth_type {
         AuthType::NoAuth | AuthType::Inherit => log.push("auth: none".into()),
         AuthType::Bearer => {
@@ -1745,6 +1763,24 @@ mod tests {
         let mut log = Vec::new();
         build_client(&settings, Some(&app), &mut log).expect("empty custom proxy must build");
         assert!(log.iter().any(|l| l.contains("custom empty")));
+    }
+
+    #[test]
+    fn auth_tab_replaces_typed_authorization_header() {
+        let mut draft = RequestDraft::default();
+        draft.headers = vec![
+            KeyValue::new("authorization", "Bearer stale"),
+            KeyValue::new("X-Keep", "1"),
+        ];
+        draft.auth.auth_type = AuthType::Bearer;
+        // No token yet: the typed header stays.
+        inject_auth(&mut draft, &mut Vec::new());
+        assert_eq!(draft.headers.len(), 2);
+
+        draft.auth.token = "fresh".into();
+        inject_auth(&mut draft, &mut Vec::new());
+        let got: Vec<_> = draft.headers.iter().map(|h| (h.key.as_str(), h.value.as_str())).collect();
+        assert_eq!(got, [("X-Keep", "1"), ("Authorization", "Bearer fresh")]);
     }
 
     #[test]
