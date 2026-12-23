@@ -431,6 +431,7 @@ mod tests {
             visualizer_html: String::new(),
             sent_headers: Vec::new(),
             sent_body: None,
+            script_error: None,
         }
     }
 

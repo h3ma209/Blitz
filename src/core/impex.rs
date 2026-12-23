@@ -2312,6 +2312,7 @@ mod tests {
                 download_ms: 5,
                 total_ms: 42,
             },
+            script_error: None,
         };
 
         let har_json = export_har_entry(Some(&draft), &resp, true);

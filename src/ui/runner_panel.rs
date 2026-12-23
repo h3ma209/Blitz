@@ -1280,7 +1280,7 @@ pub fn RunnerPanel(
                                                             span { class: "runner-iter-pill", "#{r.iteration}" }
                                                             span {
                                                                 class: if r.passed { "status-chip status-ok" } else { "status-chip status-err" },
-                                                                if r.passed { "PASS" } else { "FAIL" }
+                                                                "{outcome_label(r.passed, r.error.is_some())}"
                                                             }
                                                             span { class: "method-badge method-{method_badge_class(&r.method)}", "{r.method}" }
                                                             div { class: "runner-result-title",
@@ -1392,6 +1392,15 @@ fn run_summary(results: &[crate::runtime::runner::RunnerItemResult]) -> String {
         format!("{total} request(s) run.")
     } else {
         format!("{total} runs of {} request(s) ({reruns} via setNextRequest).", requests.len())
+    }
+}
+
+/// ERROR: the request or one of its scripts broke; FAIL: it ran but did not pass.
+fn outcome_label(passed: bool, has_error: bool) -> &'static str {
+    match (passed, has_error) {
+        (true, _) => "PASS",
+        (false, true) => "ERROR",
+        (false, false) => "FAIL",
     }
 }
 
@@ -1707,7 +1716,7 @@ pub fn RunnerResultsView(
                                         span { class: "runner-iter-pill", "#{r.iteration}" }
                                         span {
                                             class: if r.passed { "status-chip status-ok" } else { "status-chip status-err" },
-                                            if r.passed { "PASS" } else { "FAIL" }
+                                            "{outcome_label(r.passed, r.error.is_some())}"
                                         }
                                         span { class: "method-badge method-{m_cls}", "{r.method}" }
                                         div { class: "runner-result-title",

@@ -1043,6 +1043,8 @@ pub fn send_request_with_options(
             }
         }
     };
+    // First script that throws; the runner reports the request as ERROR.
+    let mut script_error: Option<String> = None;
     for (i, script) in opts.inherited_pre.iter().enumerate() {
         let pre = run_script_ex(
             script,
@@ -1054,6 +1056,7 @@ pub fn send_request_with_options(
         log.extend(pre.messages.iter().cloned());
         console.extend(pre.messages.iter().cloned());
         if let Some(err) = pre.error.clone() {
+            script_error.get_or_insert(err.clone());
             log.push(err);
         }
         apply_exec(pre.execution.clone());
@@ -1075,6 +1078,7 @@ pub fn send_request_with_options(
     log.extend(pre.messages.iter().cloned());
     console.extend(pre.messages.iter().cloned());
     if let Some(err) = pre.error.clone() {
+        script_error.get_or_insert(err.clone());
         log.push(err);
     }
     apply_exec(pre.execution.clone());
@@ -1107,6 +1111,7 @@ pub fn send_request_with_options(
             visualizer_html: String::new(),
             sent_headers: vec![],
             sent_body: None,
+            script_error: None,
         });
     }
 
@@ -1496,6 +1501,7 @@ pub fn send_request_with_options(
             log.extend(tests.messages.iter().cloned());
             console.extend(tests.messages.iter().cloned());
             if let Some(err) = tests.error {
+                script_error.get_or_insert(err.clone());
                 log.push(err);
             }
             test_results.extend(tests.tests);
@@ -1548,6 +1554,7 @@ pub fn send_request_with_options(
         visualizer_html,
         sent_headers,
         sent_body,
+        script_error,
     })
 }
 
