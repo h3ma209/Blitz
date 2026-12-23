@@ -21,7 +21,7 @@ use crate::secrets::SecretsStore;
 
 use super::pipeline::{send_request_with_options, ExecutionHints, SendError, SendOptions, SentRequest};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RunnerItemResult {
     pub request_id: Uuid,
     pub name: String,
@@ -35,6 +35,10 @@ pub struct RunnerItemResult {
     pub test_results: Vec<TestResult>,
     pub response_headers: Vec<(String, String)>,
     pub response_preview: String,
+    /// Body as sent, shown in the results list. Never serialized: exported reports
+    /// must not start carrying credentials from login bodies.
+    #[serde(skip)]
+    pub request_body: String,
     pub iteration: usize,
 }
 
@@ -298,7 +302,15 @@ pub fn ordered_requests(col: &Collection) -> Vec<RequestDraft> {
         .collect()
 }
 
-fn preview_snippet(s: &str, max_chars: usize) -> String {
+/// Body of a request that got no response, so there is no `sent_body` to show.
+pub(crate) fn unsent_body(req: &RequestDraft, ctx: &VariableContext) -> String {
+    match req.body_mode {
+        crate::core::request::BodyMode::Raw => preview_snippet(&ctx.resolve_string(&req.body), 2000),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn preview_snippet(s: &str, max_chars: usize) -> String {
     let trimmed = s.trim();
     if trimmed.chars().count() <= max_chars {
         trimmed.to_string()
@@ -669,6 +681,7 @@ pub fn run_collection_with_config(
                     error: res.error,
                     test_results: vec![],
                     response_headers: vec![],
+                    request_body: preview_snippet(&body, 2000),
                     response_preview: preview_snippet(&res.body_json, 2000),
                     iteration: iter + 1,
                 });
@@ -697,6 +710,7 @@ pub fn run_collection_with_config(
                             error: None,
                             test_results: vec![],
                             response_headers: vec![],
+                            request_body: String::new(),
                             response_preview: preview_snippet(&summary, 2000),
                             iteration: iter + 1,
                         });
@@ -716,6 +730,7 @@ pub fn run_collection_with_config(
                             error: Some(e),
                             test_results: vec![],
                             response_headers: vec![],
+                            request_body: String::new(),
                             response_preview: String::new(),
                             iteration: iter + 1,
                         });
@@ -740,6 +755,7 @@ pub fn run_collection_with_config(
                     error: None,
                     test_results: vec![],
                     response_headers: vec![],
+                    request_body: String::new(),
                     response_preview: format!("Skipped interactive/session protocol ({label}) in batch runner."),
                     iteration: iter + 1,
                 });
@@ -793,6 +809,7 @@ pub fn run_collection_with_config(
                             error: view.error.clone().or_else(|| view.script_error.clone()),
                             test_results: view.test_results.clone(),
                             response_headers: view.headers.clone(),
+                            request_body: preview_snippet(view.sent_body.as_deref().unwrap_or(""), 2000),
                             response_preview: preview_snippet(&view.body, 2000),
                             iteration: iter + 1,
                         });
@@ -819,6 +836,7 @@ pub fn run_collection_with_config(
                             error: Some(e.to_string()),
                             test_results: vec![],
                             response_headers: vec![],
+                            request_body: unsent_body(req, ctx),
                             response_preview: String::new(),
                             iteration: iter + 1,
                         });
@@ -937,6 +955,7 @@ mod tests {
                         TestResult { name: "t2".into(), passed: true, message: "ok".into() },
                     ],
                     response_headers: vec![],
+                    request_body: String::new(),
                     response_preview: "{}".into(),
                     iteration: 1,
                 },
@@ -954,6 +973,7 @@ mod tests {
                         TestResult { name: "t3".into(), passed: false, message: "500".into() },
                     ],
                     response_headers: vec![],
+                    request_body: String::new(),
                     response_preview: "err".into(),
                     iteration: 1,
                 },

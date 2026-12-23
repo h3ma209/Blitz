@@ -104,6 +104,19 @@ pub struct JsonStore {
     root: PathBuf,
 }
 
+/// Set by the screenshot window so it can boot the workbench without touching the
+/// user's data (settings, window geometry, collections).
+static READ_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_read_only() {
+    READ_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Set in the screenshot window: nothing under the data folder may be written.
+pub fn is_read_only() -> bool {
+    READ_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl JsonStore {
     pub fn base_data_root() -> PathBuf {
         dirs::data_dir()
@@ -270,6 +283,9 @@ impl JsonStore {
     /// Write every file to a temp, then replace the destinations. If a replace fails,
 /// destinations already swapped are moved back from their backups.
 fn publish_files(files: &[(PathBuf, String)]) -> Result<(), StorageError> {
+    if is_read_only() {
+        return Ok(());
+    }
     let mut temps = Vec::with_capacity(files.len());
     for (path, text) in files {
         let file_name = path

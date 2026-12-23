@@ -48,6 +48,22 @@ urlencoding = "2"
 # macOS Keychain via Security.framework (keytar-equivalent). Other OS: in-memory fallback.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
+# Run screenshots: WKWebView snapshot (same versions wry already uses).
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSResponder", "NSRunningApplication"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Run screenshots: WebView2 CapturePreview.
+webview2-com = "0.38"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Run screenshots: WebKitGTK snapshot.
+webkit2gtk = { version = "=2.0.1", features = ["v2_38"] }
+cairo-rs = { version = "0.18", features = ["png"] }
 
 [profile.dev]
 opt-level = 1

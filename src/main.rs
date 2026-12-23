@@ -26,6 +26,10 @@ fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some(core::run_capture::CAPTURE_SUBCOMMAND) {
+        let job = args.get(2).map(String::as_str).unwrap_or_default();
+        std::process::exit(ui::capture_window::launch(job));
+    }
     if let Some(code) = core::cli_runner::try_run_cli(&args) {
         std::process::exit(code);
     }

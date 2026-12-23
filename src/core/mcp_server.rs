@@ -42,6 +42,7 @@ use crate::core::request::{
     KeyValue, RequestDraft, RequestProtocol, SavedExample,
 };
 use crate::core::response_diff::{diff_bodies, DiffLine};
+use crate::core::run_capture;
 use crate::core::VariableContext;
 use crate::runtime::pipeline::{send_request_with_options, SendOptions};
 use crate::runtime::runner::{run_collection_with_config, RunnerConfig};
@@ -58,6 +59,69 @@ struct McpWsSession {
 }
 
 static WS_SESSIONS: Mutex<Option<HashMap<String, McpWsSession>>> = Mutex::new(None);
+
+/// PNGs a tool wants returned as MCP image content next to its text result.
+static PENDING_IMAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Screenshots attached inline per call; the rest are only listed by path.
+const MAX_INLINE_SCREENSHOTS: usize = 4;
+
+fn attach_png(path: &std::path::Path) {
+    use base64::Engine as _;
+    if let Ok(bytes) = std::fs::read(path) {
+        if let Ok(mut q) = PENDING_IMAGES.lock() {
+            q.push(base64::engine::general_purpose::STANDARD.encode(bytes));
+        }
+    }
+}
+
+/// Optional screenshot of the request tab for blitz_send_request / execute_http.
+/// Returns the `screenshot` field for the tool output, or None when not asked for.
+fn capture_single(
+    args: &JsonValue,
+    draft: &RequestDraft,
+    view: &crate::core::ResponseView,
+    collection_id: Option<Uuid>,
+) -> Result<Option<JsonValue>, String> {
+    let mode = run_capture::resolve_mode(args.get("screenshots").and_then(|s| s.as_str()))?;
+    let passed = view.error.is_none()
+        && view.script_error.is_none()
+        && view.status < 400
+        && view.test_results.iter().all(|t| t.passed);
+    let dir = args.get("screenshots_dir").and_then(|d| d.as_str()).map(std::path::Path::new);
+    let cap = run_capture::capture_request(draft, view, collection_id, passed, mode, dir);
+    if cap.dir.is_none() {
+        return Ok(None);
+    }
+    if let Some((_, path)) = cap.shots.first() {
+        attach_png(path);
+    }
+    Ok(Some(json!({
+        "mode": mode.as_str(),
+        "path": cap.shots.first().map(|(_, p)| p),
+        "error": cap.error,
+    })))
+}
+
+/// A send that never got a response still gets its screenshot (request tab with the
+/// error); the error text names the PNG.
+fn failed_send(args: &JsonValue, draft: &RequestDraft, msg: String, collection_id: Option<Uuid>) -> String {
+    let view = crate::core::ResponseView::error(msg.clone(), vec![]);
+    match capture_single(args, draft, &view, collection_id) {
+        Ok(Some(shot)) => match shot.get("path").and_then(|p| p.as_str()) {
+            Some(path) => format!("{msg}\nscreenshot: {path}"),
+            None => format!("{msg}\nscreenshot failed: {}", shot["error"]),
+        },
+        Ok(None) => msg,
+        Err(e) => format!("{msg}\n{e}"),
+    }
+}
+
+fn take_images() -> Vec<JsonValue> {
+    let imgs = PENDING_IMAGES.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+    imgs.into_iter()
+        .map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" }))
+        .collect()
+}
 
 /// Entry point to start the Blitz MCP server on stdio.
 /// Reads JSON-RPC requests line-by-line from stdin and writes responses to stdout.
@@ -228,32 +292,26 @@ pub fn handle_mcp_message(req: &JsonValue) -> Option<JsonValue> {
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
 
             let tool_res = execute_mcp_tool(tool_name, &arguments);
+            let images = take_images();
             match tool_res {
-                Ok(content) => Some(json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": content
-                            }
-                        ]
-                    }
-                })),
-                Err(err_msg) => Some(json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "isError": true,
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": format!("Error: {err_msg}")
-                            }
-                        ]
-                    }
-                })),
+                Ok(content) => {
+                    let mut parts = vec![json!({ "type": "text", "text": content })];
+                    parts.extend(images);
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": { "content": parts }
+                    }))
+                }
+                Err(err_msg) => {
+                    let mut parts = vec![json!({ "type": "text", "text": format!("Error: {err_msg}") })];
+                    parts.extend(images);
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": { "isError": true, "content": parts }
+                    }))
+                }
             }
         }
         "resources/list" => {
@@ -344,6 +402,15 @@ fn list_mcp_tools() -> Vec<JsonValue> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "screenshots": {
+                        "type": "string",
+                        "enum": ["none", "failed", "all"],
+                        "description": "Screenshot the request tab as Blitz shows this response: 'failed' (only when the request fails or a test fails), 'all', or 'none'. Defaults to the server's --screenshots flag. The image is returned with the result."
+                    },
+                    "screenshots_dir": {
+                        "type": "string",
+                        "description": "Optional folder for the PNG. Defaults to the system temp folder."
+                    },
                     "request_id": {
                         "type": "string",
                         "description": "UUID or name of the request to send."
@@ -374,6 +441,15 @@ fn list_mcp_tools() -> Vec<JsonValue> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "screenshots": {
+                        "type": "string",
+                        "enum": ["none", "failed", "all"],
+                        "description": "Screenshot the request tab as Blitz shows this response: 'failed' (only when the request fails or a test fails), 'all', or 'none'. Defaults to the server's --screenshots flag. The image is returned with the result."
+                    },
+                    "screenshots_dir": {
+                        "type": "string",
+                        "description": "Optional folder for the PNG. Defaults to the system temp folder."
+                    },
                     "method": {
                         "type": "string",
                         "description": "HTTP method (GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS).",
@@ -685,6 +761,15 @@ fn list_mcp_tools() -> Vec<JsonValue> {
                     "delay_ms": {
                         "type": "integer",
                         "description": "Optional delay between requests in milliseconds (0..=5000, default 0)."
+                    },
+                    "screenshots": {
+                        "type": "string",
+                        "enum": ["none", "failed", "all"],
+                        "description": "Screenshot steps as Blitz renders them: 'failed' (only failing steps), 'all', or 'none'. Defaults to the server's --screenshots flag (none if unset). Needs a desktop session; up to 4 shots are returned as images, every shot is listed by path."
+                    },
+                    "screenshots_dir": {
+                        "type": "string",
+                        "description": "Optional folder for the PNGs (a timestamped subfolder is created). Defaults to the system temp folder."
                     }
                 },
                 "required": ["collection"]
@@ -1921,8 +2006,11 @@ fn execute_mcp_tool_with_store(
                 ..Default::default()
             };
 
-            let view = send_request_with_options(&req, &mut ctx, send_opts)
-                .map_err(|e| format!("Send failed: {e}"))?;
+            let view = match send_request_with_options(&req, &mut ctx, send_opts) {
+                Ok(view) => view,
+                Err(e) => return Err(failed_send(args, &req, format!("Send failed: {e}"), Some(col.id))),
+            };
+            let shot = capture_single(args, &req, &view, Some(col.id))?;
 
             let parsed_json: Option<JsonValue> = serde_json::from_str(&view.body).ok();
 
@@ -1985,6 +2073,9 @@ fn execute_mcp_tool_with_store(
             }
             if !saved_vars.is_empty() {
                 out["saved_to_env"] = json!(saved_vars);
+            }
+            if let Some(shot) = shot {
+                out["screenshot"] = shot;
             }
 
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
@@ -2088,8 +2179,11 @@ fn execute_mcp_tool_with_store(
                 ..Default::default()
             };
 
-            let view = send_request_with_options(&draft, &mut ctx, send_opts)
-                .map_err(|e| format!("Execution error: {e}"))?;
+            let view = match send_request_with_options(&draft, &mut ctx, send_opts) {
+                Ok(view) => view,
+                Err(e) => return Err(failed_send(args, &draft, format!("Execution error: {e}"), None)),
+            };
+            let shot = capture_single(args, &draft, &view, None)?;
 
             let parsed_json: Option<JsonValue> = serde_json::from_str(&view.body).ok();
 
@@ -2136,6 +2230,9 @@ fn execute_mcp_tool_with_store(
             }
             if !saved_vars.is_empty() {
                 out["saved_to_env"] = json!(saved_vars);
+            }
+            if let Some(shot) = shot {
+                out["screenshot"] = shot;
             }
 
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
@@ -2732,9 +2829,11 @@ fn execute_mcp_tool_with_store(
                 .find(|c| c.name.eq_ignore_ascii_case(col_name) || c.id.to_string() == col_name)
                 .ok_or_else(|| format!("Collection '{col_name}' not found"))?;
 
+            let mut folder_path = None;
             let scoped_col_storage;
             let run_col = if let Some(folder_query) = folder_name_opt {
                 if let Some(folder) = find_folder_by_path_or_name(&target_col.items, folder_query) {
+                    folder_path = folder_path_by_id(&target_col.items, folder.id);
                     let mut sc = target_col.clone();
                     sc.name = format!("{} / {}", target_col.name, folder.name);
                     sc.items = folder.items.clone();
@@ -2785,6 +2884,7 @@ fn execute_mcp_tool_with_store(
             };
             let mut jar = snapshot.cookies.clone();
 
+            let shot_mode = run_capture::resolve_mode(args.get("screenshots").and_then(|s| s.as_str()))?;
             let report = run_collection_with_config(
                 run_col,
                 &mut ctx,
@@ -2794,11 +2894,30 @@ fn execute_mcp_tool_with_store(
                 &cfg,
             );
 
+            let shots_dir = args.get("screenshots_dir").and_then(|d| d.as_str()).map(std::path::Path::new);
+            let capture = run_capture::capture_report(
+                &report,
+                Some(target_col.id),
+                None,
+                run_capture::RunSetup {
+                    environment: resolve_env(&snapshot, args.get("environment").and_then(|e| e.as_str()))?.cloned(),
+                    folder: folder_path,
+                    iterations,
+                    delay_ms,
+                },
+                shot_mode,
+                shots_dir,
+            );
+            for (_, path) in capture.shots.iter().take(MAX_INLINE_SCREENSHOTS) {
+                attach_png(path);
+            }
+
             let results: Vec<_> = report
                 .results
                 .iter()
-                .map(|r| {
-                    json!({
+                .enumerate()
+                .map(|(i, r)| {
+                    let mut step = json!({
                         "request_name": r.name,
                         "method": r.method,
                         "url": r.url,
@@ -2807,11 +2926,15 @@ fn execute_mcp_tool_with_store(
                         "passed": r.passed,
                         "error": r.error,
                         "tests": r.test_results.iter().map(|t| json!({ "name": t.name, "passed": t.passed, "message": t.message })).collect::<Vec<_>>()
-                    })
+                    });
+                    if shot_mode != run_capture::ScreenshotMode::None {
+                        step["screenshot"] = json!(capture.path_for(i));
+                    }
+                    step
                 })
                 .collect();
 
-            let out = json!({
+            let mut out = json!({
                 "collection": target_col.name,
                 "folder": folder_name_opt,
                 "total_requests": report.results.len(),
@@ -2819,6 +2942,15 @@ fn execute_mcp_tool_with_store(
                 "failed": report.failed_count(),
                 "results": results
             });
+            if shot_mode != run_capture::ScreenshotMode::None {
+                out["screenshots"] = json!({
+                    "mode": shot_mode.as_str(),
+                    "dir": capture.dir,
+                    "count": capture.shots.len(),
+                    "inline": capture.shots.len().min(MAX_INLINE_SCREENSHOTS),
+                    "error": capture.error,
+                });
+            }
 
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
         }
@@ -4961,28 +5093,34 @@ fn resolve_env_map(
     snapshot: &AppSnapshot,
     explicit_env: Option<&str>,
 ) -> Result<HashMap<String, String>, String> {
+    Ok(match resolve_env(snapshot, explicit_env)? {
+        Some(env) => env.to_map(),
+        None => snapshot.variables.environment.clone(),
+    })
+}
+
+/// The named environment, else the active one.
+fn resolve_env<'a>(
+    snapshot: &'a AppSnapshot,
+    explicit_env: Option<&str>,
+) -> Result<Option<&'a Environment>, String> {
+    let envs = &snapshot.environments;
     if let Some(env_name) = explicit_env {
-        let env = find_env_by_name_or_id(&snapshot.environments, env_name)
-            .ok_or_else(|| format!("Environment '{env_name}' not found"))?;
-        return Ok(env.to_map());
+        return find_env_by_name_or_id(envs, env_name)
+            .map(Some)
+            .ok_or_else(|| format!("Environment '{env_name}' not found"));
     }
-    if let Some(active_id) = snapshot.active_environment_id {
-        if let Some(env) = snapshot.environments.iter().find(|e| e.id == active_id) {
-            return Ok(env.to_map());
-        }
-    }
-    if !snapshot.active_environment.is_empty()
-        && !snapshot.active_environment.eq_ignore_ascii_case("no environment")
+    if let Some(env) = snapshot
+        .active_environment_id
+        .and_then(|id| envs.iter().find(|e| e.id == id))
     {
-        if let Some(env) = snapshot
-            .environments
-            .iter()
-            .find(|e| e.name.eq_ignore_ascii_case(&snapshot.active_environment))
-        {
-            return Ok(env.to_map());
-        }
+        return Ok(Some(env));
     }
-    Ok(snapshot.variables.environment.clone())
+    let name = &snapshot.active_environment;
+    if name.is_empty() || name.eq_ignore_ascii_case("no environment") {
+        return Ok(None);
+    }
+    Ok(envs.iter().find(|e| e.name.eq_ignore_ascii_case(name)))
 }
 
 fn parse_headers_arg(val: Option<&JsonValue>) -> Vec<(String, String)> {
@@ -5593,6 +5731,15 @@ fn find_folder_by_path_or_name<'a>(items: &'a [CollectionItem], query: &str) -> 
         }
     }
     None
+}
+
+/// Full `A/B/C` path of a folder.
+fn folder_path_by_id(items: &[CollectionItem], id: Uuid) -> Option<String> {
+    items.iter().find_map(|item| match item {
+        CollectionItem::Folder(f) if f.id == id => Some(f.name.clone()),
+        CollectionItem::Folder(f) => folder_path_by_id(&f.items, id).map(|p| format!("{}/{p}", f.name)),
+        _ => None,
+    })
 }
 
 fn collect_folder_paths(items: &[CollectionItem], prefix: &str, out: &mut Vec<String>) {
