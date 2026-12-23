@@ -4247,9 +4247,26 @@ pub(crate) fn ScriptsEditor(
     }
     rsx! {
         p { class: "hint",
-            "Supported: blitz.variables|environment|collectionVariables|globals (.get/set/unset/has/toObject/clear, replaceIn), vault, cookies, request (url.update/addQueryParams/getPath, method, headers.upsert/remove/has, body.update), response (code/status/responseTime/json/text/headers, to.be.ok/json/error, to.have.status/header/body/jsonBody), test/expect (Chai BDD + .and/.not/.deep/.nested), sendRequest, execution, info, visualizer, console.*, CryptoJS (MD5/SHA1/SHA256/SHA512/Hmac/Utf8/Base64/Hex), btoa/atob, URLSearchParams, require('crypto-js'|'lodash'). pm./bru./bruno./insomnia. auto-convert to blitz."
+            "Supported: blitz.variables|environment|collectionVariables|globals (.get/set/unset/has/toObject/clear, replaceIn), vault, cookies, request (url.update/addQueryParams/getPath, method, headers.upsert/remove/has, body.update), response (code/status/responseTime/json/text/headers, to.be.ok/json/error, to.have.status/header/body/jsonBody), test/expect (Chai BDD + .and/.not/.deep/.nested), sendRequest, execution, info, visualizer, console.*, CryptoJS (MD5/SHA1/SHA256/SHA512/Hmac/Utf8/Base64/Hex), btoa/atob, URLSearchParams, setTimeout/clearTimeout, require('crypto-js'|'lodash'). pm./bru./bruno./insomnia. auto-convert to blitz."
         }
         label { "Pre-request" }
+        div { class: "kv-actions",
+            button {
+                class: "btn btn-ghost",
+                r#type: "button",
+                title: "Wait 5 seconds before sending the request",
+                onclick: move |_| {
+                    let (cur_pre, cur_test) = live_scripts.peek().clone();
+                    let next_pre = append_script_snippet(
+                        &cur_pre,
+                        "// Wait 5 seconds before sending\nsetTimeout(function () {}, 5000);\n",
+                    );
+                    live_scripts.set((next_pre.clone(), cur_test.clone()));
+                    on_change.call((next_pre, cur_test));
+                },
+                "Wait 5s"
+            }
+        }
         ScriptCodeEditor {
             class: "body-editor".to_string(),
             value: pre.clone(),
