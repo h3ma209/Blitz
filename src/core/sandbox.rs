@@ -22,6 +22,10 @@
 //!
 //! Unsupported: full Chai, async/await tests, npm packages, uniscope/uvm isolation.
 
+use std::cell::Cell;
+use std::time::Duration;
+
+use boa_engine::context::{ContextBuilder, HostHooks};
 use boa_engine::{js_string, Context, JsArgs, JsResult, JsValue, NativeFunction, Source};
 use hmac::{Hmac, Mac};
 use md5::Md5;
@@ -111,7 +115,10 @@ pub fn normalize_smart_quotes(code: &str) -> String {
 // shortcut: leaked realm per thread. Dropping Boa Context underflows boa_gc, and Context is !Send so it cannot move to a pool. Implicit globals (`x = 1`) still leak across scripts on that thread.
 thread_local! {
     static JS_REALM: *mut Context = {
-        let mut context = Context::default();
+        let mut context = ContextBuilder::new()
+            .host_hooks(&SandboxHooks)
+            .build()
+            .expect("sandbox context");
         context.runtime_limits_mut().set_loop_iteration_limit(2_000_000);
         register_host_fns(&mut context).expect("sandbox host fns");
         Box::into_raw(Box::new(context))
@@ -143,6 +150,35 @@ fn register_host_fns(context: &mut Context) -> Result<(), String> {
     Ok(())
 }
 
+/// Clock reads a script may make before each further one sleeps for [`CLOCK_NAP`].
+const FREE_CLOCK_READS: u32 = 1_000;
+const CLOCK_NAP: Duration = Duration::from_millis(1);
+/// Longest a script may wait this way; afterwards the loop limit ends it.
+const MAX_SCRIPT_WAIT: Duration = Duration::from_secs(60);
+
+thread_local! {
+    /// Clock reads and time slept by the script running on this thread.
+    static CLOCK_USE: Cell<(u32, Duration)> = const { Cell::new((0, Duration::ZERO)) };
+}
+
+/// Scripts have no sleep, so they wait with `while (Date.now() < until) {}`. Spinning burns
+/// through the loop limit within a second or so; napping on each read lets the wait finish.
+struct SandboxHooks;
+
+impl HostHooks for SandboxHooks {
+    fn utc_now(&self) -> i64 {
+        let (reads, slept) = CLOCK_USE.get();
+        if reads < FREE_CLOCK_READS {
+            CLOCK_USE.set((reads + 1, slept));
+        } else if slept < MAX_SCRIPT_WAIT {
+            let start = std::time::Instant::now();
+            std::thread::sleep(CLOCK_NAP);
+            CLOCK_USE.set((reads, slept + start.elapsed()));
+        }
+        chrono::Utc::now().timestamp_millis()
+    }
+}
+
 pub fn run_js_sandbox_ex(
     script: &str,
     phase: &str,
@@ -157,6 +193,7 @@ pub fn run_js_sandbox_ex(
         return out;
     }
 
+    CLOCK_USE.set((0, Duration::ZERO));
     let bridge = build_bridge_json(ctx, response, extras);
     let bridge_json = serde_json::to_string(&bridge).unwrap_or_else(|_| "{}".into());
 
@@ -2239,6 +2276,24 @@ mod tests {
             None,
         );
         assert!(out.error.is_some(), "expected loop limit error");
+    }
+
+    #[test]
+    fn busy_wait_on_the_clock_finishes() {
+        for clock in ["Date.now()", "new Date().getTime()"] {
+            let mut ctx = VariableContext::default();
+            let start = std::time::Instant::now();
+            let out = run_js_sandbox(
+                &format!("const until = {clock} + 3000; while ({clock} < until) {{}}"),
+                "pre-request",
+                &mut ctx,
+                None,
+            );
+            assert!(out.error.is_none(), "{clock}: {:?}", out.error);
+            assert!(start.elapsed().as_millis() >= 2990, "{clock}: {:?}", start.elapsed());
+            // Napping, not spinning: far fewer reads than the loop limit.
+            assert!(CLOCK_USE.get().1.as_millis() > 2000, "{clock} did not sleep");
+        }
     }
 
     #[test]
