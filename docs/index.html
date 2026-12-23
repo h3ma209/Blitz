@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Blitz API Client — Local-First Postman Alternative &amp; MCP Server</title>
   <meta name="description"
-    content="Blitz API Client (v0.2.36): open-source desktop API client in Rust with a 53-tool stdio MCP server for Cursor and Claude, Git-backed collections, and macOS Keychain support.">
+    content="Blitz API Client (v0.2.49): open-source desktop API client in Rust with a 53-tool stdio MCP server for Cursor and Claude, Git-backed collections, and macOS Keychain support.">
   <meta name="author" content="h3ma209">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://h3ma209.github.io/Blitz/">
@@ -26,7 +26,7 @@
   <meta name="twitter:url" content="https://h3ma209.github.io/Blitz/">
   <meta name="twitter:title" content="Blitz API Client — Local-First Postman Alternative &amp; MCP Server">
   <meta name="twitter:description"
-    content="53-tool stdio MCP server for Cursor and Claude inside a local-first Rust API client (v0.2.36).">
+    content="53-tool stdio MCP server for Cursor and Claude inside a local-first Rust API client (v0.2.49).">
   <meta name="twitter:image" content="https://h3ma209.github.io/Blitz/screenshots/1.landing.png">
 
   <!-- Schema.org JSON-LD -->
@@ -49,7 +49,7 @@
     "description": "Blitz is an open-source MIT API client built in Rust and Dioxus with a 53-tool stdio MCP server, Git-native team sync, and multi-protocol support.",
     "url": "https://h3ma209.github.io/Blitz/",
     "downloadUrl": "https://github.com/h3ma209/Blitz/releases/latest",
-    "softwareVersion": "0.2.36",
+    "softwareVersion": "0.2.49",
     "author": {
       "@type": "Person",
       "name": "h3ma209",
@@ -78,7 +78,7 @@
           <img src="logo-64.png" alt="Blitz API Client" class="w-7 h-7 rounded-md">
           <span class="font-bold text-base tracking-tight text-white">Blitz API</span>
         </a>
-        <span data-gh-version class="text-[11px] font-mono text-spot-bright bg-spot-bright/10 border border-spot-bright/25 px-2 py-0.5 rounded-full">v0.2.36</span>
+        <span data-gh-version class="text-[11px] font-mono text-spot-bright bg-spot-bright/10 border border-spot-bright/25 px-2 py-0.5 rounded-full">v0.2.49</span>
       </div>
 
       <button type="button" onclick="toggleMobileNav()" class="lg:hidden p-2 text-spot-muted hover:text-white rounded-lg focus:outline-none" aria-label="Toggle Navigation">
@@ -127,10 +127,10 @@
     <!-- HERO: Minimal, Centered, High-Impact (Hoppscotch-inspired) -->
     <!-- ================================================================= -->
     <section class="pt-10 pb-8 lg:pt-14 lg:pb-10 text-center max-w-3xl mx-auto space-y-5">
-      <a data-gh-release-link href="https://github.com/h3ma209/Blitz/releases/tag/v0.2.36" target="_blank" rel="noopener"
+      <a data-gh-release-link href="https://github.com/h3ma209/Blitz/releases/tag/v0.2.49" target="_blank" rel="noopener"
         class="inline-flex items-center gap-2 text-xs font-mono text-spot-bright bg-spot-bright/10 border border-spot-bright/25 hover:border-spot-bright/50 px-3 py-1 rounded-full transition-colors">
         <span class="w-1.5 h-1.5 rounded-full bg-spot-bright animate-pulse"></span>
-        <span><span data-gh-version>v0.2.36</span> · Pure Rust · 53 MCP Tools · MIT</span>
+        <span><span data-gh-version>v0.2.49</span> · Pure Rust · 53 MCP Tools · MIT</span>
       </a>
 
       <h1 class="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-white leading-[1.12]">
@@ -200,7 +200,7 @@
             <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]"></span>
-            <span class="ml-2 font-mono text-slate-300">Blitz <span data-gh-version>v0.2.36</span></span>
+            <span class="ml-2 font-mono text-slate-300">Blitz <span data-gh-version>v0.2.49</span></span>
           </div>
           <span id="hero-sc-label" class="font-mono text-spot-bright">HTTP Workbench</span>
         </div>
@@ -516,7 +516,7 @@
     <!-- INSTALL -->
     <!-- ================================================================= -->
     <section id="install" class="py-16 border-t border-white/[0.06] text-center scroll-mt-24">
-      <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-2">INSTALL (<span data-gh-version>v0.2.36</span>)</span>
+      <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-2">INSTALL (<span data-gh-version>v0.2.49</span>)</span>
       <h2 class="text-3xl font-bold tracking-tight text-white mb-3">Download Blitz</h2>
       <p class="text-spot-muted max-w-xl mx-auto text-sm mb-8">
         Available for macOS (Apple Silicon &amp; Intel), Linux (x86_64), and Windows (x86_64).
@@ -635,13 +635,57 @@
         </div>
       </div>
     </section>
+    <section id="contributors" class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+      <div class="text-center mb-8">
+        <span class="text-xs font-bold text-spot-bright tracking-widest uppercase block mb-2">COMMUNITY</span>
+        <h2 class="text-2xl sm:text-3xl font-bold tracking-tight mb-2">Contributors</h2>
+        <p class="text-sm text-spot-muted max-w-xl mx-auto">
+          Built in the open. Huge thanks to everyone who ships code, reports bugs, and reviews PRs.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-4">
+        <a href="https://github.com/h3ma209" target="_blank" rel="noopener"
+          class="flex items-center gap-3 px-4 py-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition-colors">
+          <img src="https://avatars.githubusercontent.com/u/32086055?v=4&amp;s=80" alt="h3ma209" width="36" height="36"
+            class="w-9 h-9 rounded-full ring-1 ring-white/15" loading="lazy">
+          <div class="text-left">
+            <div class="text-sm font-semibold text-white">@h3ma209</div>
+            <div class="text-[11px] font-mono text-spot-muted">Creator</div>
+          </div>
+        </a>
+        <a href="https://github.com/thinhdnn" target="_blank" rel="noopener"
+          class="flex items-center gap-3 px-4 py-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition-colors">
+          <img src="https://avatars.githubusercontent.com/u/54620666?v=4&amp;s=80" alt="thinhdnn" width="36" height="36"
+            class="w-9 h-9 rounded-full ring-1 ring-white/15" loading="lazy">
+          <div class="text-left">
+            <div class="text-sm font-semibold text-white">@thinhdnn</div>
+            <div class="text-[11px] font-mono text-spot-muted">Contributor</div>
+          </div>
+        </a>
+        <a href="https://github.com/ahmadsoran" target="_blank" rel="noopener"
+          class="flex items-center gap-3 px-4 py-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition-colors">
+          <img src="https://avatars.githubusercontent.com/u/69204257?v=4&amp;s=80" alt="ahmadsoran" width="36" height="36"
+            class="w-9 h-9 rounded-full ring-1 ring-white/15" loading="lazy">
+          <div class="text-left">
+            <div class="text-sm font-semibold text-white">@ahmadsoran</div>
+            <div class="text-[11px] font-mono text-spot-muted">Contributor</div>
+          </div>
+        </a>
+      </div>
+      <div class="text-center mt-6">
+        <a href="https://github.com/h3ma209/Blitz/graphs/contributors" target="_blank" rel="noopener"
+          class="text-xs font-mono text-spot-bright hover:underline">
+          View all contributors on GitHub →
+        </a>
+      </div>
+    </section>
   </main>
 
   <footer class="mt-12 border-t border-white/5 bg-spot-void py-12 px-4 text-center relative z-10">
     <div class="max-w-lg mx-auto">
       <div class="flex items-center justify-center gap-2 mb-3">
         <img src="logo-64.png" alt="Blitz API Client" class="w-6 h-6">
-        <span class="font-bold text-base">Blitz (<span data-gh-version>v0.2.36</span>)</span>
+        <span class="font-bold text-base">Blitz (<span data-gh-version>v0.2.49</span>)</span>
       </div>
       <p class="text-xs text-spot-faint mb-5 leading-relaxed">
         Open-source local-first API client built with Rust and Dioxus (MIT License). Not affiliated with Postman Inc.
