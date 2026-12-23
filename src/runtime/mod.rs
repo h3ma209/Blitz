@@ -11,7 +11,7 @@ pub mod runner_export;
 
 pub use pipeline::{
     send_request_with_options, ExecutionHints, SendError,
-    SendOptions, SendResult,
+    SendOptions, SendResult, SentRequest,
 };
 #[cfg(test)]
 pub use pipeline::send_request;
