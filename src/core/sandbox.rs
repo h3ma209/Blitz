@@ -155,8 +155,8 @@ fn register_host_fns(context: &mut Context) -> Result<(), String> {
 /// Clock reads a script may make before each further one sleeps for [`CLOCK_NAP`].
 const FREE_CLOCK_READS: u32 = 1_000;
 const CLOCK_NAP: Duration = Duration::from_millis(1);
-/// Longest a script may wait this way; afterwards the loop limit ends it.
-const MAX_SCRIPT_WAIT: Duration = Duration::from_secs(60);
+/// Longest a script may wait by polling the clock (`setTimeout` has no limit); afterwards the loop limit ends it.
+const MAX_CLOCK_WAIT: Duration = Duration::from_secs(60);
 
 thread_local! {
     /// Clock reads and time slept by the script running on this thread.
@@ -172,7 +172,7 @@ impl HostHooks for SandboxHooks {
         let (reads, slept) = CLOCK_USE.get();
         if reads < FREE_CLOCK_READS {
             CLOCK_USE.set((reads + 1, slept));
-        } else if slept < MAX_SCRIPT_WAIT {
+        } else if slept < MAX_CLOCK_WAIT {
             let start = std::time::Instant::now();
             std::thread::sleep(CLOCK_NAP);
             CLOCK_USE.set((reads, slept + start.elapsed()));
@@ -185,18 +185,7 @@ impl HostHooks for SandboxHooks {
 /// `await new Promise(r => setTimeout(r, ms))` continues.
 fn np_wait_native(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let ms = args.get_or_undefined(0).to_number(ctx)?.clamp(0.0, 1e9);
-    let wait = Duration::from_millis(ms as u64);
-    let (reads, slept) = CLOCK_USE.get();
-    if slept + wait > MAX_SCRIPT_WAIT {
-        return Err(boa_engine::JsNativeError::error()
-            .with_message(format!(
-                "setTimeout: a script can wait at most {} seconds in total",
-                MAX_SCRIPT_WAIT.as_secs()
-            ))
-            .into());
-    }
-    std::thread::sleep(wait);
-    CLOCK_USE.set((reads, slept + wait));
+    std::thread::sleep(Duration::from_millis(ms as u64));
     ctx.run_jobs();
     Ok(JsValue::undefined())
 }
@@ -348,6 +337,7 @@ function __np_lookupVar(key) {{
 }}
 var __np_timers = [];
 var __np_timerSeq = 0;
+var __np_asyncError = null;
 function setTimeout(fn, ms) {{
   if (typeof fn !== "function") throw new TypeError("setTimeout: callback must be a function");
   var id = ++__np_timerSeq;
@@ -366,6 +356,7 @@ function __np_runTimers() {{
     next.fn.apply(undefined, next.args);
     __np_wait(0);
   }}
+  if (__np_asyncError) throw __np_asyncError.error;
 }}
 var __reqHdrs = [];
 if (__np.requestHeaders) {{
@@ -944,6 +935,7 @@ var __np_lodash = {{
     return out;
   }}
 }};
+var _ = __np_lodash;
 function require(id) {{
   id = String(id || "");
   if (id === "crypto-js" || id === "crypto") return CryptoJS;
@@ -1255,8 +1247,14 @@ blitz.request.toString = pm.request.toString;
 
     // IIFE keeps `var` / `function` off the reused realm. Newline before close so a trailing `//` comment cannot swallow it.
     // Strip heavy read-only fields before serializing and null out `__np` inside an IIFE so multi-MB response/request payloads are never pinned in JS_REALM.
+    // Top-level `await` needs an async wrapper; other scripts keep running synchronously.
+    let (open, close) = if sanitized_script.contains("await") {
+        ("(async function(){", "})().catch(function(e){ __np_asyncError = { error: e }; });")
+    } else {
+        ("(function(){", "})();")
+    };
     let full = format!(
-        "{prelude}\n(function(){{\n{sanitized_script}\n}})();\n__np_runTimers();\n(function(){{ if (__np) {{ delete __np.response; delete __np.requestBodyRaw; delete __np.requestHeaders; delete __np.iterationData; }} var out = JSON.stringify(__np); __np = null; return out; }})();"
+        "{prelude}\n{open}\n{sanitized_script}\n{close}\n__np_runTimers();\n(function(){{ if (__np) {{ delete __np.response; delete __np.requestBodyRaw; delete __np.requestHeaders; delete __np.iterationData; }} var out = JSON.stringify(__np); __np = null; return out; }})();"
     );
 
     let eval_result = JS_REALM.with(|ptr| {
@@ -2367,18 +2365,42 @@ mod tests {
     }
 
     #[test]
-    fn set_timeout_reports_errors_and_too_long_waits() {
-        for (script, expected) in [
-            ("setTimeout(() => { throw new Error('boom'); }, 1);", "boom"),
-            ("setTimeout(() => {}, 61000);", "at most 60 seconds"),
-        ] {
-            let mut ctx = VariableContext::default();
-            let out = run_js_sandbox(script, "pre-request", &mut ctx, None);
-            assert!(out.error.as_deref().is_some_and(|e| e.contains(expected)), "{:?}", out.error);
-            // The next script on this thread starts without old timers.
-            let next = run_js_sandbox("1;", "pre-request", &mut ctx, None);
-            assert!(next.error.is_none(), "{:?}", next.error);
-        }
+    fn set_timeout_reports_callback_errors() {
+        let mut ctx = VariableContext::default();
+        let script = "setTimeout(() => { throw new Error('boom'); }, 1); setTimeout(() => {}, 5);";
+        let out = run_js_sandbox(script, "pre-request", &mut ctx, None);
+        assert!(out.error.as_deref().is_some_and(|e| e.contains("boom")), "{:?}", out.error);
+        // The next script on this thread starts without old timers.
+        let next = run_js_sandbox("1;", "pre-request", &mut ctx, None);
+        assert!(next.error.is_none(), "{:?}", next.error);
+    }
+
+    #[test]
+    fn top_level_await_and_lodash_global() {
+        let mut ctx = VariableContext::default();
+        let start = std::time::Instant::now();
+        let out = run_js_sandbox(
+            r#"
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            pm.variables.set("left", Object.keys(_.omit({ a: 1, b: 2 }, ["a"])).join());
+            "#,
+            "pre-request",
+            &mut ctx,
+            None,
+        );
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert!(start.elapsed().as_millis() >= 99);
+        assert_eq!(ctx.get("left"), Some("b"));
+
+        let failed = run_js_sandbox(
+            "await Promise.resolve(); throw new Error('late');",
+            "pre-request",
+            &mut ctx,
+            None,
+        );
+        assert!(failed.error.as_deref().is_some_and(|e| e.contains("late")), "{:?}", failed.error);
+        let next = run_js_sandbox("1;", "pre-request", &mut ctx, None);
+        assert!(next.error.is_none(), "{:?}", next.error);
     }
 
     #[test]
