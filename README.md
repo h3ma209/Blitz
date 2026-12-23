@@ -415,6 +415,20 @@ Blitz is local-first. Your collections, environments, request history, payloads,
 
 ---
 
+## Contributors
+
+Thanks to everyone who has contributed to Blitz!
+
+<a href="https://github.com/h3ma209/Blitz/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=h3ma209/Blitz" alt="Blitz contributors" />
+</a>
+
+- [@h3ma209](https://github.com/h3ma209)
+- [@thinhdnn](https://github.com/thinhdnn)
+- [@ahmadsoran](https://github.com/ahmadsoran)
+
+---
+
 ## License
 
 Distributed under the [MIT License](LICENSE). Not affiliated with or endorsed by Postman Inc.
