@@ -89,6 +89,7 @@ const BLITZ_COMPLETIONS: &[(&str, &str)] = &[
     // Response Helpers
     ("blitz.response.to.have.status", "blitz.response.to.have.status(200);"),
     ("blitz.response.to.have.jsonBody", "blitz.response.to.have.jsonBody();"),
+    ("blitz.response.to.have.jsonSchema", "blitz.response.to.have.jsonSchema(schema);"),
     ("blitz.response.json", "blitz.response.json()"),
     ("blitz.response.text", "blitz.response.text()"),
     ("blitz.response.code", "blitz.response.code"),
