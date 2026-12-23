@@ -65,6 +65,7 @@ pub fn import_collection_v21(text: &str) -> Result<Collection, ImpexError> {
     col.items = items;
     col.auth = root
         .get("auth")
+        .filter(|a| !a.is_null())
         .map(|a| import_auth(Some(a)))
         .unwrap_or_else(|| AuthConfig {
             auth_type: AuthType::NoAuth,
@@ -387,6 +388,10 @@ fn import_request(item: &Value, folder_hint: Option<&str>) -> Result<RequestDraf
     if let Some(body) = req.get("body") {
         let mode = body.get("mode").and_then(|v| v.as_str()).unwrap_or("raw");
         match mode {
+            // `export_request` writes "no body" as an empty raw body.
+            "raw" if body.get("raw").and_then(|v| v.as_str()).unwrap_or("").is_empty() => {
+                draft.body_mode = BodyMode::None;
+            }
             "raw" => {
                 draft.body_mode = BodyMode::Raw;
                 draft.body = body
@@ -546,7 +551,8 @@ fn import_request(item: &Value, folder_hint: Option<&str>) -> Result<RequestDraf
 }
 
 fn import_auth(auth: Option<&Value>) -> AuthConfig {
-    let Some(auth) = auth else {
+    // `"auth": null` is how both Postman and `export_auth` write Inherit.
+    let Some(auth) = auth.filter(|a| !a.is_null()) else {
         return AuthConfig {
             auth_type: AuthType::Inherit,
             ..Default::default()

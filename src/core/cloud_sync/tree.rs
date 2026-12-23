@@ -1197,6 +1197,45 @@ mod tests {
     }
 
     #[test]
+    fn inherited_auth_and_empty_body_survive_the_repo() {
+        use crate::core::request::BodyMode;
+        let dir = temp_dir();
+        let mut col = Collection::new("API");
+        col.auth.auth_type = AuthType::Bearer;
+        let mut plain = RequestDraft { name: "Inherits".into(), ..Default::default() };
+        plain.auth.auth_type = AuthType::Inherit;
+        plain.body_mode = BodyMode::None;
+        let mut open = RequestDraft { name: "Open".into(), ..Default::default() };
+        open.auth.auth_type = AuthType::NoAuth;
+        let mut folder = Folder::new("Nested");
+        folder.auth.auth_type = AuthType::Inherit;
+        folder.items.push(CollectionItem::Request(RequestDraft { id: uuid::Uuid::new_v4(), ..plain.clone() }));
+        col.items = vec![
+            CollectionItem::Request(plain),
+            CollectionItem::Request(open),
+            CollectionItem::Folder(folder),
+        ];
+        export_workspace_tree(&dir, "p", "", "dev", &[col], &[], &VariableContext::default()).unwrap();
+        let (cols, _) = import_workspace_tree(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(cols[0].auth.auth_type, AuthType::Bearer);
+        let mut seen = Vec::new();
+        for item in &cols[0].items {
+            match item {
+                CollectionItem::Request(r) => seen.push((r.auth.auth_type, r.body_mode)),
+                CollectionItem::Folder(f) => {
+                    assert_eq!(f.auth.auth_type, AuthType::Inherit);
+                    let CollectionItem::Request(r) = &f.items[0] else { panic!("request expected") };
+                    seen.push((r.auth.auth_type, r.body_mode));
+                }
+            }
+        }
+        assert_eq!(seen[0], (AuthType::Inherit, BodyMode::None));
+        assert_eq!(seen[1].0, AuthType::NoAuth);
+        assert_eq!(seen[2], (AuthType::Inherit, BodyMode::None));
+    }
+
+    #[test]
     fn redact_secrets() {
         let mut env = Environment::new("Dev");
         env.values.push(EnvVar::new("baseUrl", "https://api.example.com"));
