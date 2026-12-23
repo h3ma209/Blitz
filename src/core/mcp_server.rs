@@ -291,6 +291,7 @@ pub fn handle_mcp_message(req: &JsonValue) -> Option<JsonValue> {
             let tool_name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
 
+            let _ = take_images();
             let tool_res = execute_mcp_tool(tool_name, &arguments);
             let images = take_images();
             match tool_res {

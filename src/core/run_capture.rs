@@ -286,15 +286,27 @@ pub fn capture_request(
     }
 }
 
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 fn run_capture_child(job: CaptureJob, dir: &Path) -> Result<CaptureManifest, String> {
-    let res = run_capture_job(job, dir);
     // The job holds full requests and responses; only the PNGs should stay behind.
-    let _ = std::fs::remove_file(dir.join("job.json"));
-    res
+    let _cleanup = RemoveOnDrop(dir.join("job.json"));
+    run_capture_job(job, dir)
 }
 
 fn run_capture_job(job: CaptureJob, dir: &Path) -> Result<CaptureManifest, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
     let job_path = dir.join("job.json");
     let manifest = job.manifest.clone();
     // The window boots the full workbench (splash included) before the first shot.
