@@ -218,6 +218,8 @@ impl RunnerProgress {
 pub struct RunnerConfig {
     pub iterations: usize,
     pub delay_ms: u64,
+    /// Timeout for every HTTP request in this run (0 = none). `None` keeps each request's own.
+    pub timeout_ms: Option<u64>,
     /// Path to CSV (header row) or JSON array of objects.
     pub data_file: String,
     /// Optional folder name or breadcrumb path to restrict execution scope.
@@ -450,6 +452,11 @@ pub fn run_collection_with_config(
     };
     let iterations = config.iterations.max(1);
     let mut scoped_requests = ordered_requests_with_folders(col);
+    if let Some(ms) = config.timeout_ms {
+        for (_, req) in &mut scoped_requests {
+            req.settings.timeout_ms = ms;
+        }
+    }
     if let Some(filter) = config
         .folder_filter
         .as_deref()
@@ -1070,6 +1077,43 @@ mod tests {
         assert_eq!(rows[0]["id"], "1");
         assert_eq!(rows[1]["note"], "plain");
         assert_eq!(rows[2]["note"], " pad ");
+    }
+
+    #[test]
+    fn run_timeout_overrides_the_request_timeout() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        // Answers each request after 400 ms.
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let mut sock = sock.unwrap();
+                std::thread::spawn(move || {
+                    let _ = sock.read(&mut [0u8; 4096]);
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                });
+            }
+        });
+        let passes = |own: u64, run: Option<u64>| {
+            let mut req = RequestDraft { name: "Slow".into(), url: url.clone(), ..Default::default() };
+            req.settings.timeout_ms = own;
+            let mut col = Collection::new("Slow");
+            col.add_request(req);
+            let cfg = RunnerConfig { timeout_ms: run, ..Default::default() };
+            let rep = run_collection_with_config(
+                &col,
+                &mut VariableContext::default(),
+                &mut CookieJar::default(),
+                None,
+                None,
+                &cfg,
+            );
+            rep.results[0].passed
+        };
+        assert!(!passes(100, None), "the request's own timeout applies");
+        assert!(passes(100, Some(0)), "0 waits without a limit");
+        assert!(!passes(30_000, Some(100)), "a shorter run timeout wins");
     }
 
     #[test]

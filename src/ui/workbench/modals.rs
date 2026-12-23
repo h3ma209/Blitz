@@ -672,6 +672,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         environment_id,
                         iterations,
                         delay_ms,
+                        timeout_ms,
                         data_file,
                         stop_on_error,
                         persist_vars,
@@ -709,6 +710,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         let cfg = RunnerConfig {
                             iterations,
                             delay_ms,
+                            timeout_ms,
                             data_file,
                             // The panel already resolved folder scope into request ids.
                             folder_filter: None,
