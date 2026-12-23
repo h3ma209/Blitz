@@ -364,6 +364,32 @@ pub fn handle_mcp_message(req: &JsonValue) -> Option<JsonValue> {
 }
 
 /// Tools exposed by Blitz to agents.
+/// Sorted names of every MCP tool this binary exposes.
+pub fn mcp_tool_names() -> Vec<String> {
+    let mut names: Vec<String> = list_mcp_tools()
+        .into_iter()
+        .filter_map(|t| t.get("name").and_then(|n| n.as_str()).map(String::from))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Tools present in `current` that were not in `seen`.
+/// Returns empty when `seen` is empty so first-time installs and upgrades from
+/// versions before tracking existed seed silently instead of listing every tool.
+pub fn new_mcp_tools(seen: &[String], current: &[String]) -> Vec<String> {
+    if seen.is_empty() {
+        return Vec::new();
+    }
+    let known: std::collections::HashSet<&str> = seen.iter().map(String::as_str).collect();
+    current
+        .iter()
+        .filter(|name| !known.contains(name.as_str()))
+        .cloned()
+        .collect()
+}
+
 fn list_mcp_tools() -> Vec<JsonValue> {
     vec![
         json!({

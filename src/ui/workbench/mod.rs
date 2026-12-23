@@ -424,6 +424,20 @@ pub fn Workbench() -> Element {
                 cur_settings.last_seen_version = crate::core::CURRENT_VERSION.to_string();
                 dirty = true;
             }
+            if !capturing {
+                let current_tools = crate::core::mcp_server::mcp_tool_names();
+                let added_tools =
+                    crate::core::mcp_server::new_mcp_tools(&cur_settings.last_seen_mcp_tools, &current_tools);
+                if !added_tools.is_empty() {
+                    let mut st_mcp = st;
+                    st_mcp.mcp_install_status.set(None);
+                    st_mcp.new_mcp_tools_modal.set(added_tools);
+                }
+                if cur_settings.last_seen_mcp_tools != current_tools {
+                    cur_settings.last_seen_mcp_tools = current_tools;
+                    dirty = true;
+                }
+            }
             if dirty {
                 let mut st_wn = st;
                 let mut app_settings_sig = app_settings;

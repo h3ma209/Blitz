@@ -1205,6 +1205,8 @@ pub fn WorkbenchModals(
     let mut pending_close_tab = st.pending_close_tab;
     let mut pending_git_switch = st.pending_git_switch;
     let mut pending_workspace_switch = st.pending_workspace_switch;
+    let mut new_mcp_tools_modal = st.new_mcp_tools_modal;
+    let mut mcp_install_status = st.mcp_install_status;
     let mut show_trash = st.show_trash;
     let mut show_snippets = st.show_snippets;
     let mut snippet_lang = st.snippet_lang;
@@ -1297,6 +1299,91 @@ pub fn WorkbenchModals(
                                     crate::ui::workbench::cloud::cloud_switch_repo(st);
                                 },
                                 "Discard & Switch"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !new_mcp_tools_modal().is_empty() {
+            {
+                let added = new_mcp_tools_modal();
+                rsx! {
+                    ModalShell {
+                        title: format!("{} new MCP tool(s) available", added.len()),
+                        z_index: 2400,
+                        on_close: move |_| {
+                            new_mcp_tools_modal.set(Vec::new());
+                            mcp_install_status.set(None);
+                        },
+                        div { class: "modal-body",
+                            p {
+                                "This update added new MCP tools for your AI coding agents. Install/refresh the Blitz MCP configuration in detected IDEs to make them available."
+                            }
+                            div {
+                                style: "display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; margin-top: 10px;",
+                                for tool in &added {
+                                    code {
+                                        key: "{tool}",
+                                        style: "font-size: 11px; padding: 3px 8px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--surface-border);",
+                                        "{tool}"
+                                    }
+                                }
+                            }
+                            if let Some(status) = mcp_install_status() {
+                                p { class: "hint", style: "margin-top: 10px;", "{status}" }
+                            }
+                        }
+                        div { class: "modal-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    new_mcp_tools_modal.set(Vec::new());
+                                    mcp_install_status.set(None);
+                                },
+                                "Later"
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    mcp_install_status.set(Some("Installing MCP tools in detected IDEs…".into()));
+                                    spawn(async move {
+                                        let res = tokio::task::spawn_blocking(|| {
+                                            let bin = std::env::current_exe()
+                                                .unwrap_or_else(|_| std::path::PathBuf::from("blitz"));
+                                            let targets = crate::core::mcp_setup::scan_installed_ides();
+                                            if targets.is_empty() {
+                                                return "No supported IDEs detected. Run `blitz mcp setup` in a terminal to configure manually.".to_string();
+                                            }
+                                            let mut ok = Vec::new();
+                                            let mut failed = Vec::new();
+                                            for t in &targets {
+                                                match crate::core::mcp_setup::configure_target(t, &bin) {
+                                                    Ok(()) => ok.push(t.name),
+                                                    Err(e) => failed.push(format!("{}: {e}", t.name)),
+                                                }
+                                            }
+                                            if failed.is_empty() {
+                                                format!("Installed/updated MCP tools for: {}. Restart your IDE to load them.", ok.join(", "))
+                                            } else {
+                                                format!(
+                                                    "Updated: {}. Failed: {}.",
+                                                    if ok.is_empty() { "none".to_string() } else { ok.join(", ") },
+                                                    failed.join("; ")
+                                                )
+                                            }
+                                        })
+                                        .await;
+                                        match res {
+                                            Ok(msg) => mcp_install_status.set(Some(msg)),
+                                            Err(e) => mcp_install_status.set(Some(format!("Install task failed: {e}"))),
+                                        }
+                                    });
+                                },
+                                "Install MCP Tools"
                             }
                         }
                     }

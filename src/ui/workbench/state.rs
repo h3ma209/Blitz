@@ -229,6 +229,8 @@ pub struct WorkbenchState {
     pub pending_close_tab: Signal<Option<PendingCloseTab>>,
     pub pending_git_switch: Signal<Option<(AppSettings, String)>>,
     pub pending_workspace_switch: Signal<Option<PendingWorkspaceSwitch>>,
+    pub new_mcp_tools_modal: Signal<Vec<String>>,
+    pub mcp_install_status: Signal<Option<String>>,
     pub tree_clipboard: Signal<Option<TreeClipboard>>,
     pub available_update: Signal<Option<UpdateInfo>>,
     pub show_update_modal: Signal<bool>,
@@ -347,6 +349,8 @@ impl WorkbenchState {
             pending_close_tab: use_signal(|| None::<PendingCloseTab>),
             pending_git_switch: use_signal(|| None::<(AppSettings, String)>),
             pending_workspace_switch: use_signal(|| None::<PendingWorkspaceSwitch>),
+            new_mcp_tools_modal: use_signal(Vec::<String>::new),
+            mcp_install_status: use_signal(|| None::<String>),
             tree_clipboard: use_signal(|| None::<TreeClipboard>),
             available_update: use_signal(|| None::<UpdateInfo>),
             show_update_modal: use_signal(|| false),
@@ -548,6 +552,7 @@ impl WorkbenchState {
     pub fn has_blocking_confirm_modal(&self) -> bool {
         (self.pending_git_switch)().is_some()
             || (self.pending_workspace_switch)().is_some()
+            || !(self.new_mcp_tools_modal)().is_empty()
             || (self.pending_delete)().is_some()
             || (self.pending_batch_move)().is_some()
             || (self.pending_close_tab)().is_some()
@@ -573,6 +578,11 @@ impl WorkbenchState {
         }
         if (self.pending_workspace_switch)().is_some() {
             self.pending_workspace_switch.set(None);
+            return true;
+        }
+        if !(self.new_mcp_tools_modal)().is_empty() {
+            self.new_mcp_tools_modal.set(Vec::new());
+            self.mcp_install_status.set(None);
             return true;
         }
         if (self.pending_delete)().is_some() {

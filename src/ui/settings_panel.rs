@@ -1304,6 +1304,7 @@ pub fn SettingsPanel(
                                                                                         },
                                                                                         storage_roots: storage_roots(),
                                                                                         last_seen_version: cur.last_seen_version,
+                                                                                        last_seen_mcp_tools: cur.last_seen_mcp_tools,
                                                                                         telemetry_enabled: telemetry_enabled(),
                                                                                     }));
                                                                                 },
@@ -1524,6 +1525,7 @@ pub fn SettingsPanel(
                             },
                             storage_roots: storage_roots(),
                             last_seen_version: cur.last_seen_version,
+                            last_seen_mcp_tools: cur.last_seen_mcp_tools,
                             telemetry_enabled: telemetry_enabled(),
                         }));
                     },

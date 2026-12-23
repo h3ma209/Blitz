@@ -1162,6 +1162,9 @@ pub struct AppSettings {
     /// Last app version whose "What's New" tab was shown to the user.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub last_seen_version: String,
+    /// Sorted MCP tool names present the last time Blitz started (detects newly added tools after update).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_seen_mcp_tools: Vec<String>,
     /// Anonymous 1x/day usage heartbeat (opt-in; random UUID, version, OS, arch; no GeoIP).
     #[serde(default)]
     pub telemetry_enabled: bool,
