@@ -1190,10 +1190,52 @@ pub fn SettingsPanel(
                                         let live_rem = s_now.cloud_sync.remote_url.clone();
                                         let live_cl = s_now.cloud_sync.clone_path.clone();
                                         rsx! {
-                                            if !recents.is_empty() {
+                                            if !recents.is_empty() || !live_rem.is_empty() || !live_cl.is_empty() {
                                                 div { class: "cloud-recent-section",
-                                                    div { class: "cloud-preset-label", style: "margin-top: 8px; margin-bottom: 4px;", "Recent Git Repositories" }
+                                                    div { class: "cloud-preset-label", style: "margin-top: 8px; margin-bottom: 4px;", "Local & Recent Git Repositories" }
                                                     div { class: "settings-workspace-list",
+                                                        div {
+                                                            class: if live_rem.is_empty() && live_cl.is_empty() { "settings-workspace-row active" } else { "settings-workspace-row" },
+                                                            div {
+                                                                class: "settings-workspace-pick",
+                                                                style: "display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px;",
+                                                                strong { "Local Workspace" }
+                                                                span { class: "hint", style: "margin: 0; font-size: 11px;", "Stored only on this machine (no Git sync)" }
+                                                                if live_rem.is_empty() && live_cl.is_empty() {
+                                                                    span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
+                                                                }
+                                                            }
+                                                            if !live_rem.is_empty() || !live_cl.is_empty() {
+                                                                button {
+                                                                    r#type: "button",
+                                                                    class: "btn btn-secondary btn-sm",
+                                                                    title: "Disconnect Git sync and switch to a local-only workspace (current workspace is backed up first)",
+                                                                    onclick: move |_| {
+                                                                        cloud_enabled.set(false);
+                                                                        cloud_remote.set(String::new());
+                                                                        cloud_clone.set(String::new());
+                                                                        let cur = settings();
+                                                                        let mut cs = cur.cloud_sync.clone();
+                                                                        cs.enabled = false;
+                                                                        cs.remote_url.clear();
+                                                                        cs.clone_path.clear();
+                                                                        cs.recent_repos = cloud_recent_repos();
+                                                                        on_event.call(SettingsEvent::Save(AppSettings {
+                                                                            proxy: cur.proxy,
+                                                                            client_cert: cur.client_cert,
+                                                                            ui: cur.ui,
+                                                                            cloud_sync: cs,
+                                                                            storage_root: cur.storage_root,
+                                                                            storage_roots: cur.storage_roots,
+                                                                            last_seen_version: cur.last_seen_version,
+                                                                            last_seen_mcp_tools: cur.last_seen_mcp_tools,
+                                                                            telemetry_enabled: telemetry_enabled(),
+                                                                        }));
+                                                                    },
+                                                                    "Use Local"
+                                                                }
+                                                            }
+                                                        }
                                                         for (ri, entry) in recents.iter().enumerate() {
                                                             {
                                                                 let short = entry.short_name();

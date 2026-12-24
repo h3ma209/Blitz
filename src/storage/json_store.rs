@@ -168,6 +168,33 @@ impl JsonStore {
         Ok(())
     }
 
+    /// Copy `snapshot.json`, `collections.json`, `environments.json`, and `vault.json`
+    /// into `<root>/backups/pre-switch-<timestamp>/` before wiping state on a repo switch.
+    pub fn backup_before_switch(&self) -> Result<Option<PathBuf>, StorageError> {
+        if is_read_only() {
+            return Ok(None);
+        }
+        let files = [
+            "collections.json",
+            "environments.json",
+            "vault.json",
+            "snapshot.json",
+        ];
+        if !files.iter().any(|f| self.root.join(f).is_file()) {
+            return Ok(None);
+        }
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+        let dest = self.root.join("backups").join(format!("pre-switch-{stamp}"));
+        fs::create_dir_all(&dest)?;
+        for file in files {
+            let src = self.root.join(file);
+            if src.is_file() {
+                fs::copy(&src, dest.join(file))?;
+            }
+        }
+        Ok(Some(dest))
+    }
+
     pub fn open_default() -> Result<Self, StorageError> {
         let base_root = Self::base_data_root();
         if let Some(session_name) = Self::active_session_name() {

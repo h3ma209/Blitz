@@ -235,6 +235,18 @@ pub fn cloud_switch_repo(mut st: WorkbenchState) {
     let has_remote = !settings.cloud_sync.remote_url.trim().is_empty();
     let has_clone = !settings.cloud_sync.clone_path.trim().is_empty();
 
+    // Back up local collections/environments before wiping state for the target repo.
+    match store.backup_before_switch() {
+        Ok(Some(dir)) => st.log_cloud(format!(
+            "☁ [Cloud] Backed up local workspace to {}",
+            dir.display()
+        )),
+        Ok(None) => {}
+        Err(e) => st.log_error(format!(
+            "☁ [Cloud] Could not back up local workspace before switch: {e}"
+        )),
+    }
+
     // Clean UI immediately so nothing from the previous Git repository lingers.
     st.reset_for_git_switch();
 
