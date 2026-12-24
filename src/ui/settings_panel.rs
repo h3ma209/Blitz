@@ -1218,50 +1218,53 @@ pub fn SettingsPanel(
                                                             }
                                                         }
                                                     }
-                                                    div { class: "settings-workspace-list",
+                                                    div { class: "repo-switcher-list",
                                                         div {
-                                                            class: if in_local_mode { "settings-workspace-row active" } else { "settings-workspace-row" },
-                                                            div {
-                                                                class: "settings-workspace-pick",
-                                                                style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 5px 6px;",
-                                                                span {
-                                                                    style: "display: inline-flex; align-items: center; gap: 6px;",
-                                                                    super::icons::ActionIcon { name: "folder", size: 13 }
-                                                                    strong { "Local Workspace" }
-                                                                    if in_local_mode {
-                                                                        span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
-                                                                    }
+                                                            class: if in_local_mode { "repo-switcher-row is-active" } else { "repo-switcher-row" },
+                                                            div { class: "repo-switcher-main",
+                                                                span { class: "repo-switcher-icon",
+                                                                    super::icons::ActionIcon { name: "folder", size: 15 }
                                                                 }
-                                                                span { class: "hint", style: "margin: 0; font-size: 11px;", "Stored only on this machine (no Git sync)" }
+                                                                div { class: "repo-switcher-copy",
+                                                                    div { class: "repo-switcher-title",
+                                                                        span { "Local Workspace" }
+                                                                        if in_local_mode {
+                                                                            span { class: "cloud-status-pill on", style: "padding: 1px 7px; font-size: 10px;", "Active" }
+                                                                        }
+                                                                    }
+                                                                    div { class: "repo-switcher-meta", "Stored only on this machine (no Git sync)" }
+                                                                }
                                                             }
-                                                            if !in_local_mode {
-                                                                button {
-                                                                    r#type: "button",
-                                                                    class: "btn btn-secondary btn-sm",
-                                                                    title: "Disconnect Git sync and switch to a local-only workspace (current workspace is backed up first)",
-                                                                    onclick: move |_| {
-                                                                        cloud_enabled.set(false);
-                                                                        cloud_remote.set(String::new());
-                                                                        cloud_clone.set(String::new());
-                                                                        let cur = settings();
-                                                                        let mut cs = cur.cloud_sync.clone();
-                                                                        cs.enabled = false;
-                                                                        cs.remote_url.clear();
-                                                                        cs.clone_path.clear();
-                                                                        cs.recent_repos = cloud_recent_repos();
-                                                                        on_event.call(SettingsEvent::Save(AppSettings {
-                                                                            proxy: cur.proxy,
-                                                                            client_cert: cur.client_cert,
-                                                                            ui: cur.ui,
-                                                                            cloud_sync: cs,
-                                                                            storage_root: cur.storage_root,
-                                                                            storage_roots: cur.storage_roots,
-                                                                            last_seen_version: cur.last_seen_version,
-                                                                            last_seen_mcp_tools: cur.last_seen_mcp_tools,
-                                                                            telemetry_enabled: telemetry_enabled(),
-                                                                        }));
-                                                                    },
-                                                                    "Use Local"
+                                                            div { class: "repo-switcher-actions",
+                                                                if !in_local_mode {
+                                                                    button {
+                                                                        r#type: "button",
+                                                                        class: "btn btn-secondary btn-sm",
+                                                                        title: "Disconnect Git sync and switch to a local-only workspace (current workspace is backed up first)",
+                                                                        onclick: move |_| {
+                                                                            cloud_enabled.set(false);
+                                                                            cloud_remote.set(String::new());
+                                                                            cloud_clone.set(String::new());
+                                                                            let cur = settings();
+                                                                            let mut cs = cur.cloud_sync.clone();
+                                                                            cs.enabled = false;
+                                                                            cs.remote_url.clear();
+                                                                            cs.clone_path.clear();
+                                                                            cs.recent_repos = cloud_recent_repos();
+                                                                            on_event.call(SettingsEvent::Save(AppSettings {
+                                                                                proxy: cur.proxy,
+                                                                                client_cert: cur.client_cert,
+                                                                                ui: cur.ui,
+                                                                                cloud_sync: cs,
+                                                                                storage_root: cur.storage_root,
+                                                                                storage_roots: cur.storage_roots,
+                                                                                last_seen_version: cur.last_seen_version,
+                                                                                last_seen_mcp_tools: cur.last_seen_mcp_tools,
+                                                                                telemetry_enabled: telemetry_enabled(),
+                                                                            }));
+                                                                        },
+                                                                        "Use Local"
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -1281,32 +1284,33 @@ pub fn SettingsPanel(
                                                                 rsx! {
                                                                     div {
                                                                         key: "recent-git-{ri}-{target}",
-                                                                        class: if is_selected { "settings-workspace-row active" } else { "settings-workspace-row" },
+                                                                        class: if is_selected || is_live { "repo-switcher-row is-active" } else { "repo-switcher-row" },
                                                                         button {
                                                                             r#type: "button",
-                                                                            class: "btn btn-ghost btn-sm settings-workspace-pick",
+                                                                            class: "repo-switcher-main",
                                                                             title: "Select {target}",
                                                                             onclick: move |_| {
                                                                                 cloud_remote.set(rem_pick.clone());
                                                                                 cloud_clone.set(cl_pick.clone());
                                                                                 cloud_enabled.set(true);
                                                                             },
-                                                                            span {
-                                                                                style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;",
-                                                                                span {
-                                                                                    style: "display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;",
-                                                                                    super::icons::ActionIcon { name: "branch", size: 13 }
-                                                                                    strong { "{short}" }
+                                                                            span { class: "repo-switcher-icon",
+                                                                                super::icons::ActionIcon { name: "branch", size: 15 }
+                                                                            }
+                                                                            div { class: "repo-switcher-copy",
+                                                                                div { class: "repo-switcher-title",
+                                                                                    span { "{short}" }
                                                                                     if !branch.is_empty() {
-                                                                                        span { class: "cloud-branch-chip", style: "padding: 1px 6px; font-size: 10px;", "{branch}" }
+                                                                                        span { class: "cloud-branch-chip", style: "padding: 1px 7px; font-size: 10px;", "{branch}" }
                                                                                     }
                                                                                     if is_live {
-                                                                                        span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
+                                                                                        span { class: "cloud-status-pill on", style: "padding: 1px 7px; font-size: 10px;", "Active" }
                                                                                     }
                                                                                 }
-                                                                                span { class: "hint", style: "margin: 0; font-size: 11px;", "{target}" }
+                                                                                div { class: "repo-switcher-meta", "{target}" }
                                                                             }
                                                                         }
+                                                                        div { class: "repo-switcher-actions",
                                                                         if !is_live {
                                                                             button {
                                                                                 r#type: "button",
@@ -1395,6 +1399,7 @@ pub fn SettingsPanel(
                                                                                 cloud_recent_repos.set(list);
                                                                             },
                                                                             super::icons::ActionIcon { name: "close", size: 13 }
+                                                                        }
                                                                         }
                                                                     }
                                                                 }
