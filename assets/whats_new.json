@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.2.51",
+    "date": "2026-12-24",
+    "headline": "Safer Cloud Sync Switching, Repo Switcher UI & Git Import Fixes",
+    "summary": "Prevents local data loss when switching Git repositories or pulling offline edits, adds a polished Local & Recent Git Repositories card switcher in Settings → Cloud Sync, and preserves inherited auth and empty bodies through Git sync.",
+    "sections": [
+      {
+        "title": "Settings Repo Switcher UI/UX",
+        "kind": "feature",
+        "action": "settings",
+        "action_label": "Open Cloud Sync Settings",
+        "items": [
+          "Redesigned Local & Recent Git Repositories in Settings → Cloud Sync as crisp two-line card rows (.repo-switcher-*) with rounded icon tiles, branch chips, Active badges, and aligned action buttons",
+          "Added a Local Workspace row with a one-click Use Local button and inline repo filter search when 3+ recent repositories exist"
+        ]
+      },
+      {
+        "title": "Safe Cloud Sync & Offline Edits (#34)",
+        "kind": "fix",
+        "items": [
+          "Backed up collections.json, environments.json, vault.json, and snapshot.json to backups/pre-switch-<timestamp>/ before resetting on repo switch",
+          "Deferred wiping local state until switch_git_workspace() succeeds so failed switches (bad URL, offline, auth errors, conflicts) never clear your workspace",
+          "pull_workspace() now exports and commits offline/unsynced local edits (keeping clone-only items) before pull --rebase so Pull merges instead of overwriting"
+        ]
+      },
+      {
+        "title": "Git Import Fixes (#35)",
+        "kind": "fix",
+        "credit": "thinhdnn",
+        "items": [
+          "Requests and folders set to Inherit auth (exported as \"auth\": null) now stay Inherit on import instead of turning into No Auth",
+          "Requests without a body now stay without a body instead of coming back as an empty raw body"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.50",
     "date": "2026-12-23",
     "headline": "Saved Runner Playlists, Auto-Chaining Captures & Reliable Auto-Updater",

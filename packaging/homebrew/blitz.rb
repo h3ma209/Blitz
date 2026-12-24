@@ -2,15 +2,15 @@
 # frozen_string_literal: true
 
 cask "blitz" do
-  version "0.2.50"
+  version "0.2.51"
 
   on_arm do
-    sha256 "7066ccb7c0c7dc652207190a746d174528812a617135f42af62446544a71fb33"
+    sha256 "358048a1679f5dac8c1eba18409e92820436b6eb10c73c4f4b300a1f42d986e9"
     url "https://github.com/h3ma209/Blitz/releases/download/v#{version}/Blitz-macos-arm64.dmg"
   end
 
   on_intel do
-    sha256 "64099ca97c45c33de1c23dd17ac49d664ccda624c613bf46f87d9747b7de8c30"
+    sha256 "93a38439357dfedea061dc0f50bad8bca3271cbf630e99c907d819ee33054e68"
     url "https://github.com/h3ma209/Blitz/releases/download/v#{version}/Blitz-macos-x86_64.dmg"
   end
 
