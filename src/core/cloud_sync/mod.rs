@@ -673,6 +673,45 @@ pub fn pull_workspace(
         });
     }
     checkout_env_branch(&clone, &branch).map_err(|e| e.to_string())?;
+    // Commit offline/unsynced local edits before pull --rebase so Pull merges instead of overwriting them.
+    if !local_cols.is_empty() || !local_envs.is_empty() {
+        let (mut cols, mut envs) = import_workspace_tree(&clone).unwrap_or_default();
+        cols.retain(|c| !local_cols.iter().any(|l| l.id == c.id));
+        cols.splice(0..0, local_cols.iter().cloned());
+        envs.retain(|e| !local_envs.iter().any(|l| l.id == e.id));
+        envs.splice(0..0, local_envs.iter().cloned());
+        let mut globals = import_workspace_globals(&clone);
+        globals.extend(local_globals.clone());
+        let variables = VariableContext {
+            global: globals,
+            ..Default::default()
+        };
+        if let Err(e) = export_to_clone(data_root, &clone, remote, "", &cols, &envs, &variables) {
+            settings.cloud_sync.last_status = e.clone();
+            return Ok(SyncedWorkspace {
+                collections: Vec::new(),
+                environments: Vec::new(),
+                globals: HashMap::new(),
+                result: SyncResult {
+                    ok: false,
+                    skipped: false,
+                    message: e,
+                    branch,
+                },
+            });
+        }
+        let msg = Some(settings.cloud_sync.commit_message.trim()).filter(|m| !m.is_empty());
+        let committed = commit_local_changes(&clone, msg).map_err(|e| e.to_string())?;
+        if !committed.ok {
+            settings.cloud_sync.last_status = committed.message.clone();
+            return Ok(SyncedWorkspace {
+                collections: Vec::new(),
+                environments: Vec::new(),
+                globals: HashMap::new(),
+                result: committed,
+            });
+        }
+    }
     let result = pull_rebase(&clone).map_err(|e| e.to_string())?;
     settings.cloud_sync.last_status = result.message.clone();
     if !result.branch.is_empty() {
@@ -1693,5 +1732,42 @@ mod multi_user_tests {
             settings.cloud_sync.recent_repos[2].remote_url,
             remote_a.to_str().unwrap()
         );
+    }
+
+    #[test]
+    fn pull_commits_offline_edits_before_rebase() {
+        let sb = new_sandbox();
+        let remote = sb.0.join("origin-pull-preserve");
+        init_bare(&remote, "main");
+        let alice = init_user_wt(&sb.0, "Alice", "alice@example.com", &remote, "main");
+        let mut settings = settings_for(&remote, &alice);
+
+        let team_col = Collection::new("Team");
+        let env = Environment::new("Development");
+        let synced = sync_environment(
+            &sb.0,
+            &mut settings,
+            std::slice::from_ref(&team_col),
+            std::slice::from_ref(&env),
+            "Development",
+            &VariableContext::default(),
+        )
+        .unwrap();
+        assert!(synced.result.ok, "{}", synced.result.message);
+
+        // User adds a local collection while sync is paused, then pulls.
+        let local_col = Collection::new("OfflineMine");
+        let pulled = pull_workspace(
+            &sb.0,
+            &mut settings,
+            &[team_col, local_col],
+            &[env],
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert!(pulled.result.ok, "{}", pulled.result.message);
+        let mut names: Vec<_> = pulled.collections.iter().map(|c| c.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, vec!["OfflineMine", "Team"]);
     }
 }

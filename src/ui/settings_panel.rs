@@ -76,6 +76,7 @@ pub fn SettingsPanel(
     let mut cloud_remote = use_signal(|| s_now.cloud_sync.remote_url.clone());
     let mut cloud_clone = use_signal(|| s_now.cloud_sync.clone_path.clone());
     let mut cloud_commit_msg = use_signal(|| s_now.cloud_sync.commit_message.clone());
+    let mut cloud_repo_filter = use_signal(String::new);
     let mut telemetry_enabled = use_signal(|| s_now.telemetry_enabled);
     let mut cloud_recent_repos = use_signal(|| {
         let mut cs = s_now.cloud_sync.clone();
@@ -1182,30 +1183,58 @@ pub fn SettingsPanel(
                                     if remote_error {
                                         p { class: "field-error", "Enter your team's repository URL, or turn off Git Cloud Sync." }
                                     }
-                                    p { class: "hint", "HTTPS or SSH Git URL for your shared Blitz workspace. Switching repositories clears previous repo items and loads only the selected repo." }
+                                    p { class: "hint", "HTTPS or SSH Git URL for your shared Blitz workspace. Current workspace is automatically backed up to backups/ before switching, and failed switches never clear local data." }
                                     {
                                         let recents = cloud_recent_repos();
+                                        let filter_q = cloud_repo_filter().trim().to_ascii_lowercase();
+                                        let filtered_recents: Vec<_> = recents
+                                            .iter()
+                                            .enumerate()
+                                            .filter(|(_, e)| {
+                                                filter_q.is_empty()
+                                                    || e.short_name().to_ascii_lowercase().contains(&filter_q)
+                                                    || e.display_target().to_ascii_lowercase().contains(&filter_q)
+                                                    || e.last_branch.to_ascii_lowercase().contains(&filter_q)
+                                            })
+                                            .collect();
                                         let cur_rem = cloud_remote();
                                         let cur_cl = cloud_clone();
                                         let live_rem = s_now.cloud_sync.remote_url.clone();
                                         let live_cl = s_now.cloud_sync.clone_path.clone();
+                                        let in_local_mode = live_rem.is_empty() && live_cl.is_empty();
                                         rsx! {
-                                            if !recents.is_empty() || !live_rem.is_empty() || !live_cl.is_empty() {
+                                            if !recents.is_empty() || !in_local_mode {
                                                 div { class: "cloud-recent-section",
-                                                    div { class: "cloud-preset-label", style: "margin-top: 8px; margin-bottom: 4px;", "Local & Recent Git Repositories" }
+                                                    div {
+                                                        style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; margin-bottom: 6px;",
+                                                        div { class: "cloud-preset-label", style: "margin: 0;", "Local & Recent Git Repositories" }
+                                                        if recents.len() >= 3 {
+                                                            input {
+                                                                r#type: "text",
+                                                                placeholder: "Filter repos…",
+                                                                value: "{cloud_repo_filter}",
+                                                                style: "max-width: 190px; padding: 3px 8px; font-size: 12px;",
+                                                                oninput: move |evt| cloud_repo_filter.set(evt.value()),
+                                                            }
+                                                        }
+                                                    }
                                                     div { class: "settings-workspace-list",
                                                         div {
-                                                            class: if live_rem.is_empty() && live_cl.is_empty() { "settings-workspace-row active" } else { "settings-workspace-row" },
+                                                            class: if in_local_mode { "settings-workspace-row active" } else { "settings-workspace-row" },
                                                             div {
                                                                 class: "settings-workspace-pick",
-                                                                style: "display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px;",
-                                                                strong { "Local Workspace" }
-                                                                span { class: "hint", style: "margin: 0; font-size: 11px;", "Stored only on this machine (no Git sync)" }
-                                                                if live_rem.is_empty() && live_cl.is_empty() {
-                                                                    span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
+                                                                style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 5px 6px;",
+                                                                span {
+                                                                    style: "display: inline-flex; align-items: center; gap: 6px;",
+                                                                    super::icons::ActionIcon { name: "folder", size: 13 }
+                                                                    strong { "Local Workspace" }
+                                                                    if in_local_mode {
+                                                                        span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
+                                                                    }
                                                                 }
+                                                                span { class: "hint", style: "margin: 0; font-size: 11px;", "Stored only on this machine (no Git sync)" }
                                                             }
-                                                            if !live_rem.is_empty() || !live_cl.is_empty() {
+                                                            if !in_local_mode {
                                                                 button {
                                                                     r#type: "button",
                                                                     class: "btn btn-secondary btn-sm",
@@ -1236,7 +1265,7 @@ pub fn SettingsPanel(
                                                                 }
                                                             }
                                                         }
-                                                        for (ri, entry) in recents.iter().enumerate() {
+                                                        for (ri, entry) in filtered_recents.iter().copied() {
                                                             {
                                                                 let short = entry.short_name();
                                                                 let target = entry.display_target();
@@ -1263,16 +1292,19 @@ pub fn SettingsPanel(
                                                                                 cloud_enabled.set(true);
                                                                             },
                                                                             span {
-                                                                                style: "display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; text-align: left;",
-                                                                                super::icons::ActionIcon { name: "branch", size: 13 }
-                                                                                strong { "{short}" }
+                                                                                style: "display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;",
+                                                                                span {
+                                                                                    style: "display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;",
+                                                                                    super::icons::ActionIcon { name: "branch", size: 13 }
+                                                                                    strong { "{short}" }
+                                                                                    if !branch.is_empty() {
+                                                                                        span { class: "cloud-branch-chip", style: "padding: 1px 6px; font-size: 10px;", "{branch}" }
+                                                                                    }
+                                                                                    if is_live {
+                                                                                        span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
+                                                                                    }
+                                                                                }
                                                                                 span { class: "hint", style: "margin: 0; font-size: 11px;", "{target}" }
-                                                                                if !branch.is_empty() {
-                                                                                    span { class: "cloud-branch-chip", style: "padding: 1px 6px; font-size: 10px;", "{branch}" }
-                                                                                }
-                                                                                if is_live {
-                                                                                    span { class: "cloud-status-pill on", style: "padding: 1px 6px; font-size: 10px;", "Active" }
-                                                                                }
                                                                             }
                                                                         }
                                                                         if !is_live {
