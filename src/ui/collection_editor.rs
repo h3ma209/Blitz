@@ -6,11 +6,10 @@ use crate::core::{
     generate_crud_folder, mark_collection_spec_synced, reconcile_openapi3_collection, AuthConfig,
     Collection, Environment, KeyValue, VariableContext,
 };
-use crate::runtime::{run_collection_with_config, RunnerConfig, RunnerReport};
 use crate::ui::request_builder::{AuthEditor, ScriptsEditor};
 use crate::ui::var_hover::VarHoverInput;
 use crate::ui::CommentableTextarea;
-use crate::ui::loading::{SkeletonBars, Spinner};
+use crate::ui::loading::Spinner;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CollectionEditorTab {
@@ -18,7 +17,6 @@ pub enum CollectionEditorTab {
     Authorization,
     Scripts,
     Variables,
-    Runs,
 }
 
 #[component]
@@ -26,8 +24,6 @@ pub fn CollectionEditor(
     collection: Collection,
     environments: Vec<Environment>,
     vars: VariableContext,
-    active_env_id: Option<Uuid>,
-    data_root: String,
     on_change: EventHandler<Collection>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -37,13 +33,6 @@ pub fn CollectionEditor(
     let mut copied_docs = use_signal(|| false);
     let mut copied_swagger = use_signal(|| false);
 
-    // Runs tab runner state
-    let mut runner_iterations = use_signal(|| 1usize);
-    let mut runner_delay = use_signal(|| 0u64);
-    let mut runner_data_file = use_signal(String::new);
-    let mut runner_stop_on_error = use_signal(|| false);
-    let mut runner_running = use_signal(|| false);
-    let mut runner_report = use_signal(|| None::<RunnerReport>);
     let mut status_toast = use_signal(String::new);
     let mut crud_base_url = use_signal(|| "{{baseUrl}}".to_string());
     let mut crud_resource = use_signal(String::new);
@@ -93,7 +82,7 @@ pub fn CollectionEditor(
                 }
             }
 
-            // Tab Bar: Overview, Authorization, Scripts, Variables, Runs
+            // Tab Bar: Overview, Authorization, Scripts, Variables
             div { class: "col-editor-tabs",
                 button {
                     class: if tab() == CollectionEditorTab::Overview { "col-editor-tab active" } else { "col-editor-tab" },
@@ -114,11 +103,6 @@ pub fn CollectionEditor(
                     class: if tab() == CollectionEditorTab::Variables { "col-editor-tab active" } else { "col-editor-tab" },
                     onclick: move |_| tab.set(CollectionEditorTab::Variables),
                     "Variables ({collection.variables.len()})"
-                }
-                button {
-                    class: if tab() == CollectionEditorTab::Runs { "col-editor-tab active" } else { "col-editor-tab" },
-                    onclick: move |_| tab.set(CollectionEditorTab::Runs),
-                    "Runs"
                 }
             }
 
@@ -602,156 +586,6 @@ pub fn CollectionEditor(
                             }
                         }
                     },
-                    CollectionEditorTab::Runs => rsx! {
-                        div { class: "col-editor-section",
-                            label { class: "col-field-label", "Collection Runner" }
-                            p { class: "hint",
-                                "Execute requests sequentially in tree order with full pre-request scripts, tests, cookies, and dynamic assertions."
-                            }
-
-                            div { class: "runner-config-row",
-                                div { class: "runner-config-item",
-                                    label { class: "hint", "Iterations" }
-                                    input {
-                                        r#type: "number",
-                                        min: "1",
-                                        class: "runner-input-number",
-                                        value: "{runner_iterations()}",
-                                        oninput: move |evt: Event<FormData>| {
-                                            if let Ok(n) = evt.value().parse::<usize>() {
-                                                runner_iterations.set(n.max(1));
-                                            }
-                                        }
-                                    }
-                                }
-                                div { class: "runner-config-item",
-                                    label { class: "hint", "Delay (ms)" }
-                                    input {
-                                        r#type: "number",
-                                        min: "0",
-                                        step: "50",
-                                        class: "runner-input-number",
-                                        value: "{runner_delay()}",
-                                        oninput: move |evt: Event<FormData>| {
-                                            if let Ok(d) = evt.value().parse::<u64>() {
-                                                runner_delay.set(d);
-                                            }
-                                        }
-                                    }
-                                }
-                                div { class: "runner-config-item flex-1",
-                                    label { class: "hint", "Data File (CSV or JSON optional)" }
-                                    div { class: "runner-datafile-row",
-                                        input {
-                                            r#type: "text",
-                                            placeholder: "/path/to/data.json",
-                                            value: "{runner_data_file()}",
-                                            oninput: move |evt: Event<FormData>| {
-                                                runner_data_file.set(evt.value());
-                                            }
-                                        }
-                                        button {
-                                            class: "btn btn-sm btn-ghost",
-                                            r#type: "button",
-                                            onclick: move |_| {
-                                                spawn(async move {
-                                                    if let Some(path) = rfd::FileDialog::new()
-                                                        .set_title("Select Iteration Data File")
-                                                        .add_filter("Data Files", &["csv", "json"])
-                                                        .pick_file()
-                                                    {
-                                                        runner_data_file.set(path.to_string_lossy().into_owned());
-                                                    }
-                                                });
-                                            },
-                                            "Browse…"
-                                        }
-                                    }
-                                }
-                                label { class: "runner-check-row", style: "align-self: flex-end; margin-bottom: 6px;",
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: runner_stop_on_error(),
-                                        onchange: move |evt| runner_stop_on_error.set(evt.checked()),
-                                    }
-                                    span { "Stop on error" }
-                                }
-                                button {
-                                    class: if runner_running() { "btn btn-send disabled" } else { "btn btn-send" },
-                                    style: "align-self: flex-end; margin-bottom: 2px;",
-                                    disabled: runner_running(),
-                                    onclick: {
-                                        let col = collection.clone();
-                                        let vars = vars.clone();
-                                        let envs = environments.clone();
-                                        move |_| {
-                                            if runner_running() {
-                                                return;
-                                            }
-                                            runner_running.set(true);
-                                            runner_report.set(None);
-                                            let col = col.clone();
-                                            let mut ctx = vars.clone();
-                                            ctx.collection = col.variables_map();
-                                            if let Some(eid) = active_env_id {
-                                                if let Some(env) = envs.iter().find(|e| e.id == eid) {
-                                                    ctx.environment = env.to_map();
-                                                }
-                                            }
-                                            let cfg = RunnerConfig {
-                                                iterations: runner_iterations(),
-                                                delay_ms: runner_delay(),
-                                                data_file: runner_data_file(),
-                                                workspace_root: Some(data_root.clone().into()).filter(|p: &std::path::PathBuf| !p.as_os_str().is_empty()),
-                                                stop_on_error: runner_stop_on_error(),
-                                                ..Default::default()
-                                            };
-                                            spawn(async move {
-                                                let rep = tokio::task::spawn_blocking(move || {
-                                                    let mut jar = crate::core::CookieJar::default();
-                                                    run_collection_with_config(
-                                                        &col,
-                                                        &mut ctx,
-                                                        &mut jar,
-                                                        None,
-                                                        None,
-                                                        &cfg,
-                                                    )
-                                                })
-                                                .await
-                                                .unwrap_or_else(|_| RunnerReport::default());
-                                                runner_report.set(Some(rep));
-                                                runner_running.set(false);
-                                            });
-                                        }
-                                    },
-                                    if runner_running() {
-                                        Spinner { class: "spinner-sm".to_string() }
-                                        span { style: "margin-left: 6px;", "Running…" }
-                                    } else {
-                                        "▶ Run Collection"
-                                    }
-                                }
-                            }
-
-                            if runner_running() && runner_report().is_none() {
-                                div { class: "loading-row", style: "margin: 20px 0;",
-                                    Spinner {}
-                                    span { class: "loading-text", "Executing requests and scripts across collection…" }
-                                }
-                                SkeletonBars { n: 4 }
-                            }
-
-                            if let Some(rep) = runner_report() {
-                                div { class: "runner-results-card",
-                                    super::runner_panel::RunnerResultsView {
-                                        collection_name: collection.name.clone(),
-                                        report: rep,
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
