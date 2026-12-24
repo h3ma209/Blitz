@@ -17,6 +17,7 @@ pub enum CollectionEditorTab {
     Authorization,
     Scripts,
     Variables,
+    History,
 }
 
 #[component]
@@ -24,6 +25,8 @@ pub fn CollectionEditor(
     collection: Collection,
     environments: Vec<Environment>,
     vars: VariableContext,
+    data_root: String,
+    runner_running: bool,
     on_change: EventHandler<Collection>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -82,7 +85,7 @@ pub fn CollectionEditor(
                 }
             }
 
-            // Tab Bar: Overview, Authorization, Scripts, Variables
+            // Tab Bar: Overview, Authorization, Scripts, Variables, History
             div { class: "col-editor-tabs",
                 button {
                     class: if tab() == CollectionEditorTab::Overview { "col-editor-tab active" } else { "col-editor-tab" },
@@ -103,6 +106,11 @@ pub fn CollectionEditor(
                     class: if tab() == CollectionEditorTab::Variables { "col-editor-tab active" } else { "col-editor-tab" },
                     onclick: move |_| tab.set(CollectionEditorTab::Variables),
                     "Variables ({collection.variables.len()})"
+                }
+                button {
+                    class: if tab() == CollectionEditorTab::History { "col-editor-tab active" } else { "col-editor-tab" },
+                    onclick: move |_| tab.set(CollectionEditorTab::History),
+                    "History"
                 }
             }
 
@@ -584,6 +592,14 @@ pub fn CollectionEditor(
                                     span { "Add variable" }
                                 }
                             }
+                        }
+                    },
+                    CollectionEditorTab::History => rsx! {
+                        super::run_history::RunHistory {
+                            collection_id: col_id,
+                            collection_name: collection.name.clone(),
+                            data_root: data_root.clone(),
+                            running: runner_running,
                         }
                     },
                 }

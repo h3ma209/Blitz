@@ -3995,6 +3995,8 @@ pub fn Workbench() -> Element {
                             collection: col.clone(),
                             environments: environments(),
                             vars: vars(),
+                            data_root: data_root(),
+                            runner_running: (st.runner_running)(),
                             on_change: move |updated_col: Collection| {
                                 let mut cols = collections();
                                 if let Some(slot) = cols.iter_mut().find(|c| c.id == updated_col.id) {

@@ -4,6 +4,7 @@ mod assertions_editor;
 pub(crate) mod capture_window;
 pub(crate) mod code_editor;
 mod collection_editor;
+mod run_history;
 pub(crate) mod command_palette;
 mod comment_toggle;
 mod conflict_resolver;

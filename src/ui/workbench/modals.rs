@@ -19,6 +19,7 @@ use crate::core::{
     valid_move_destinations, Collection, Cookie, EnvVar, Environment, KeyValue,
     RequestDraft, VariableContext,
 };
+use crate::storage::run_history::{save_run, RunRecord};
 use crate::runtime::{
     run_collection_with_config, RunnerConfig, RunnerProgress, RunnerProgressSnapshot,
 };
@@ -697,8 +698,10 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                         };
                         let mut ctx = vars();
                         ctx.collection = col.variables_map();
+                        let mut env_name = String::new();
                         if let Some(env) = find_environment(&environments(), environment_id) {
                             ctx.environment = env.to_map();
+                            env_name = env.name.clone();
                         } else {
                             ctx.environment.clear();
                         }
@@ -752,7 +755,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                             }
                         });
                         spawn_forever(async move {
+                            let history_root = std::path::PathBuf::from(st.data_root.peek().as_str());
                             let report = tokio::task::spawn_blocking(move || {
+                                let at = chrono::Utc::now();
                                 let rep = run_collection_with_config(
                                     &col,
                                     &mut ctx,
@@ -761,7 +766,9 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                     None,
                                     &cfg,
                                 );
-                                (rep, jar, ctx)
+                                let run = RunRecord { at, environment: env_name, report: rep };
+                                let saved = save_run(&history_root, col_id, &run);
+                                (run.report, jar, ctx, saved)
                             })
                             .await;
                             if !runner_cancel
@@ -773,7 +780,10 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                                 return;
                             }
                             match report {
-                                Ok((rep, jar, mut ctx)) => {
+                                Ok((rep, jar, mut ctx, saved)) => {
+                                    if let Err(e) = saved {
+                                        st.log_error(format!("runner: could not save this run to History: {e}"));
+                                    }
                                     if persist_vars {
                                         cookies.set(jar);
                                         if let Some(id) = env_id {

@@ -10377,6 +10377,53 @@ html {
   gap: 12px;
 }
 
+/* Collection editor: History tab */
+.run-history-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.run-history-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 90px 80px 80px 60px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border: var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-history-row:hover {
+  background: var(--bg-hover);
+}
+
+.run-history-env {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history-pass {
+  color: var(--ok);
+}
+
+.run-history-fail {
+  color: var(--err);
+}
+
+.run-history-stopped {
+  color: var(--warn);
+}
+
 .runner-results-summary {
   display: flex;
   gap: 12px;
