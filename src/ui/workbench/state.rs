@@ -168,6 +168,8 @@ pub struct WorkbenchState {
     pub settings_tab: Signal<crate::ui::settings_panel::SettingsTab>,
     pub show_runner: Signal<bool>,
     pub runner_tab_open: Signal<bool>,
+    /// Collection and environment the Runner should switch to; it clears this once applied.
+    pub runner_target: Signal<Option<(Uuid, Option<Uuid>)>>,
     pub runner_running: Signal<bool>,
     pub runner_report: Signal<Option<RunnerReport>>,
     /// Lives here, not in the runner page: the page unmounts on tab switch while the run continues.
@@ -289,6 +291,7 @@ impl WorkbenchState {
             settings_tab: use_signal(crate::ui::settings_panel::SettingsTab::default),
             show_runner: use_signal(|| false),
             runner_tab_open: use_signal(|| false),
+            runner_target: use_signal(|| None),
             runner_running: use_signal(|| false),
             runner_report: use_signal(|| None::<RunnerReport>),
             runner_cancel: use_signal(|| None::<Arc<AtomicBool>>),
