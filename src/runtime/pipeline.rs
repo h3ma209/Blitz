@@ -248,7 +248,7 @@ fn resolve_draft(
                 value: resolve(&f.value),
                 enabled: f.enabled,
                 is_file: f.is_file,
-                content_type: f.content_type.as_deref().map(&resolve),
+                content_type: f.content_type.as_deref().map(resolve),
             })
             .collect()
     };
