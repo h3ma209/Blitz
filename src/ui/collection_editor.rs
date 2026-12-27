@@ -392,8 +392,8 @@ pub fn CollectionEditor(
                                     }
                                 }
                                 div { style: "display: grid; grid-template-columns: 2fr 1.5fr 1fr; gap: 8px;",
-                                    div {
-                                        label { class: "col-field-label", style: "margin-top: 0;", "Base URL" }
+                                    div { class: "settings-field",
+                                        label { "Base URL" }
                                         input {
                                             class: "input-text",
                                             placeholder: "{{baseUrl}}",
@@ -401,8 +401,8 @@ pub fn CollectionEditor(
                                             oninput: move |evt| crud_base_url.set(evt.value()),
                                         }
                                     }
-                                    div {
-                                        label { class: "col-field-label", style: "margin-top: 0;", "Resource path" }
+                                    div { class: "settings-field",
+                                        label { "Resource path" }
                                         input {
                                             class: "input-text",
                                             placeholder: "users or v1/users",
@@ -410,8 +410,8 @@ pub fn CollectionEditor(
                                             oninput: move |evt| crud_resource.set(evt.value()),
                                         }
                                     }
-                                    div {
-                                        label { class: "col-field-label", style: "margin-top: 0;", "ID param" }
+                                    div { class: "settings-field",
+                                        label { "ID param" }
                                         input {
                                             class: "input-text",
                                             placeholder: "id",
