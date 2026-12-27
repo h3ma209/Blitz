@@ -1,5 +1,33 @@
 [
   {
+    "version": "0.2.52",
+    "date": "2026-12-27",
+    "headline": "Run Collection Context Menu, CRUD Layout & Clippy Cleanup",
+    "summary": "Replaced the duplicate collection Runs tab with a Run Collection… context-menu action that opens the full Collection Runner preloaded with the collection and its pinned environment, aligned the CRUD generator fields, and fixed a Rust 1.101 clippy lint.",
+    "sections": [
+      {
+        "title": "Run Collection… Context Menu (#40, #39)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "runner",
+        "action_label": "Open Runner",
+        "items": [
+          "Added Run Collection… to the collection right-click menu to open the full Collection Runner with that collection, its pinned environment, and every request selected (live results, stop, folder scope, timeout, playlists, and data editor)",
+          "Removed the older duplicate Runs tab from Collection Editor (~160 fewer lines), eliminating an unguarded detached background-run path"
+        ]
+      },
+      {
+        "title": "Bug Fixes & Cleanup",
+        "kind": "fix",
+        "credit": "thinhdnn",
+        "items": [
+          "Aligned the Base URL, Resource path, and ID param fields in Collection Overview's Generate REST CRUD Requests card (#37, fixes #38)",
+          "Removed a needless borrow rejected by Rust 1.101 clippy in pipeline.rs (#41)"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.51",
     "date": "2026-12-24",
     "headline": "Safer Cloud Sync Switching, Repo Switcher UI & Git Import Fixes",
