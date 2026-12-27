@@ -1855,7 +1855,7 @@ pub fn Workbench() -> Element {
                     }
                 }
             }
-            SidebarAction::SelectCollection => {
+            SidebarAction::SelectCollection | SidebarAction::RunCollection => {
                 let col_id = evt.collection_id.or(evt.id);
                 apply_collection_env_pin(
                     &collections(),
@@ -1879,6 +1879,13 @@ pub fn Workbench() -> Element {
                     let mut v = vars();
                     v.collection.clear();
                     vars.set(v);
+                }
+                if evt.action == SidebarAction::RunCollection {
+                    if !(st.runner_running)() {
+                        st.runner_target.set(col_id.map(|id| (id, active_env_id())));
+                    }
+                    st.runner_tab_open.set(true);
+                    st.show_runner.set(true);
                 }
                 st.persist();
             }
@@ -3988,8 +3995,6 @@ pub fn Workbench() -> Element {
                             collection: col.clone(),
                             environments: environments(),
                             vars: vars(),
-                            active_env_id: active_env_id(),
-                            data_root: data_root(),
                             on_change: move |updated_col: Collection| {
                                 let mut cols = collections();
                                 if let Some(slot) = cols.iter_mut().find(|c| c.id == updated_col.id) {

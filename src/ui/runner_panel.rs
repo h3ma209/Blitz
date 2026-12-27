@@ -343,6 +343,8 @@ pub fn RunnerPanel(
     environments: Vec<Environment>,
     active_env_id: Option<Uuid>,
     selected_id: Option<Uuid>,
+    /// "Run Collection…" from the sidebar: collection and environment to switch to.
+    target: Signal<Option<(Uuid, Option<Uuid>)>>,
     running: bool,
     #[props(default)] progress: Option<RunnerProgressSnapshot>,
     report: Option<RunnerReport>,
@@ -388,6 +390,20 @@ pub fn RunnerPanel(
     let mut right_tab = use_signal(|| usize::from(running)); // 0 = Sequence, 1 = Results
     let mut queue_scroll_row = use_signal(|| 0usize);
     let mut split_drag = use_signal(|| None::<(f64, f64)>); // (start x, start width)
+
+    use_effect(move || {
+        let mut target = target;
+        let Some((col, env)) = target() else { return };
+        sel_col.set(Some(col));
+        sel_env.set(env);
+        folder_scope.set(Vec::new());
+        collapsed_folders.set(HashSet::new());
+        excluded_ids.set(HashSet::new());
+        custom_order.set(Vec::new());
+        queue_search.set(String::new());
+        right_tab.set(0);
+        target.set(None);
+    });
 
     let active_col = sel_col().and_then(|id| collections.iter().find(|c| c.id == id));
     let mut folder_rows = Vec::new();

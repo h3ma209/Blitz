@@ -628,6 +628,7 @@ pub fn StageToolPages(st: WorkbenchState) -> Element {
                 environments: environments(),
                 active_env_id: active_env_id(),
                 selected_id: active_collection_id(),
+                target: st.runner_target,
                 running: runner_running(),
                 progress: runner_progress(),
                 report: runner_report(),

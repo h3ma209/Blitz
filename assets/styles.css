@@ -10377,37 +10377,6 @@ html {
   gap: 12px;
 }
 
-/* Collection Runs Tab */
-.runner-config-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-end;
-  background: var(--bg-subtle);
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: var(--glass-border);
-  flex-wrap: wrap;
-}
-
-.runner-config-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.runner-input-number {
-  width: 90px;
-}
-
-.runner-results-card {
-  margin-top: 16px;
-  padding: 14px;
-  border: var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  overflow: hidden;
-}
-
 .runner-results-summary {
   display: flex;
   gap: 12px;

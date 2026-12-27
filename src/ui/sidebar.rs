@@ -22,6 +22,8 @@ use super::sidebar_shortcuts::{
 pub enum SidebarAction {
     SelectRequest,
     SelectCollection,
+    /// Open the Collection Runner with every request of the collection ticked.
+    RunCollection,
     ToggleExpand,
     NewCollection,
     NewFolder,
@@ -1387,6 +1389,17 @@ pub fn Sidebar(
                                                     ctx_menu.set(None);
                                                     on_event.call(SidebarEvent::new(
                                                         SidebarAction::SelectCollection,
+                                                        Some(mid),
+                                                        Some(mcol),
+                                                    ));
+                                                },
+                                            }
+                                            CtxMenuItem {
+                                                label: "Run Collection…",
+                                                onclick: move |_| {
+                                                    ctx_menu.set(None);
+                                                    on_event.call(SidebarEvent::new(
+                                                        SidebarAction::RunCollection,
                                                         Some(mid),
                                                         Some(mcol),
                                                     ));
