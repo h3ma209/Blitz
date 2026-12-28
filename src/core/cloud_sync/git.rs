@@ -1452,6 +1452,16 @@ pub struct CommitDiffLine {
     pub text: String,
 }
 
+/// Cut a diff line to a readable preview. A JSON value saved on one line can be hundreds of
+/// KB, and the webview freezes while it wraps that much text.
+fn clip_diff_line(text: &mut String) {
+    const MAX_CHARS: usize = 500;
+    if let Some((cut, _)) = text.char_indices().nth(MAX_CHARS) {
+        text.truncate(cut);
+        text.push('…');
+    }
+}
+
 /// Parsed per-file diff inside a commit (clean from -> to view without git header noise).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CommitFileDiff {
@@ -1843,6 +1853,9 @@ pub fn get_team_activity_ex(
                 if let Some(prev) = current.take() {
                     parsed_diffs.push(prev);
                 }
+                for line in parsed_diffs.iter_mut().flat_map(|d| d.lines.iter_mut()) {
+                    clip_diff_line(&mut line.text);
+                }
                 target.file_diffs = parsed_diffs;
             }
         }
@@ -2141,6 +2154,10 @@ mod tests {
             ],
         );
 
+        // A huge single-line value must reach the UI as a short preview.
+        fs::write(root.join("wide.json"), "é".repeat(100_000)).unwrap();
+        commit_local_changes(&root, Some("wide line")).unwrap();
+
         // Let's create an uncommitted file to test uncommitted_changes.
         fs::write(root.join("new_work.txt"), "hello work").unwrap();
 
@@ -2154,6 +2171,9 @@ mod tests {
             );
             assert!(!activity.recent_commits.is_empty(), "should list recent commits");
             assert!(activity.recent_commits.iter().any(|c| c.message.contains("initial commit")));
+            let wide = activity.recent_commits.iter().find(|c| c.message.contains("wide line")).unwrap();
+            let line = wide.file_diffs[0].lines.iter().find(|l| l.kind == CommitDiffLineKind::Add);
+            assert_eq!(line.unwrap().text, format!("{}…", "é".repeat(500)));
             assert!(!activity.uncommitted_changes.is_empty(), "should list uncommitted edited files");
             assert!(activity.uncommitted_changes.iter().any(|f| f.path.contains("new_work.txt")));
         }
