@@ -354,90 +354,92 @@ pub fn RequestBuilder(
                     "✓ cURL Imported"
                 }
             }
-            if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Sse {
-                div { class: "url-code-split",
+            div { class: "request-actions",
+                if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Sse {
+                    div { class: "url-code-split",
+                        button {
+                            class: if copied_curl() { "btn btn-ghost url-code-main copied" } else { "btn btn-ghost url-code-main" },
+                            r#type: "button",
+                            title: "Copy resolved request as cURL command to clipboard",
+                            onclick: {
+                                let draft_fallback = draft.clone();
+                                let codegen_draft = codegen_draft.clone();
+                                let vars = vars.clone();
+                                move |_| {
+                                    let target_draft = codegen_draft.as_ref().unwrap_or(&draft_fallback);
+                                    let curl_cmd = crate::core::generate_snippet_resolved(
+                                        "cURL",
+                                        target_draft,
+                                        Some(&vars),
+                                    );
+                                    crate::ui::copy_to_clipboard(&curl_cmd);
+                                    copied_curl.set(true);
+                                    spawn(async move {
+                                        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+                                        copied_curl.set(false);
+                                    });
+                                }
+                            },
+                            if copied_curl() {
+                                super::icons::ActionIcon { name: "check", size: 14 }
+                            } else {
+                                super::icons::ActionIcon { name: "code", size: 14 }
+                            }
+                        }
+                        button {
+                            class: "btn btn-ghost url-code-more",
+                            r#type: "button",
+                            title: "Generate Code Snippet (cURL, Python, TS, Rust…)",
+                            onclick: move |_| on_open_code.call(()),
+                            super::icons::ActionIcon { name: "chevron-down", size: 12 }
+                        }
+                    }
+                }
+                button {
+                    class: if is_dirty { "btn btn-save is-dirty" } else { "btn btn-save btn-save-clean" },
+                    r#type: "button",
+                    title: if is_dirty { "Save request (⌘S)" } else { "Saved · ⌘S" },
+                    onclick: move |_| on_save.call(()),
+                    super::icons::ActionIcon { name: "save", size: 14 }
+                    if is_dirty {
+                        span { "Save" }
+                    }
+                }
+                if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Grpc {
                     button {
-                        class: if copied_curl() { "btn btn-ghost url-code-main copied" } else { "btn btn-ghost url-code-main" },
+                        class: if sending { "btn btn-ghost btn-cancel" } else { "btn btn-send" },
                         r#type: "button",
-                        title: "Copy resolved request as cURL command to clipboard",
-                        onclick: {
-                            let draft_fallback = draft.clone();
-                            let codegen_draft = codegen_draft.clone();
-                            let vars = vars.clone();
-                            move |_| {
-                                let target_draft = codegen_draft.as_ref().unwrap_or(&draft_fallback);
-                                let curl_cmd = crate::core::generate_snippet_resolved(
-                                    "cURL",
-                                    target_draft,
-                                    Some(&vars),
-                                );
-                                crate::ui::copy_to_clipboard(&curl_cmd);
-                                copied_curl.set(true);
-                                spawn(async move {
-                                    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                                    copied_curl.set(false);
-                                });
+                        title: if sending { "Cancel in-flight request" } else { "Send request (⌘↵)" },
+                        onclick: move |_| on_send.call(()),
+                        if sending {
+                            span { class: "loading-spinner-cancel" }
+                            span { "Cancel" }
+                        } else if draft.protocol == RequestProtocol::Grpc {
+                            "Invoke"
+                        } else {
+                            super::icons::ActionIcon { name: "bolt", size: 15, style: "margin-right: 4px;".to_string() }
+                            span { "Send" }
+                        }
+                    }
+                } else if draft.protocol == RequestProtocol::Sse {
+                    button {
+                        class: if sending { "btn btn-ghost btn-cancel" } else { "btn btn-send" },
+                        r#type: "button",
+                        title: if sending { "Disconnect SSE stream" } else { "Connect & stream SSE events" },
+                        onclick: move |_| {
+                            if sending {
+                                on_protocol_action.call("sse_stop".into());
+                            } else {
+                                on_protocol_action.call("sse_listen".into());
                             }
                         },
-                        if copied_curl() {
-                            super::icons::ActionIcon { name: "check", size: 14 }
-                        } else {
-                            super::icons::ActionIcon { name: "code", size: 14 }
-                        }
-                    }
-                    button {
-                        class: "btn btn-ghost url-code-more",
-                        r#type: "button",
-                        title: "Generate Code Snippet (cURL, Python, TS, Rust…)",
-                        onclick: move |_| on_open_code.call(()),
-                        super::icons::ActionIcon { name: "chevron-down", size: 12 }
-                    }
-                }
-            }
-            button {
-                class: if is_dirty { "btn btn-save is-dirty" } else { "btn btn-save btn-save-clean" },
-                r#type: "button",
-                title: if is_dirty { "Save request (⌘S)" } else { "Saved · ⌘S" },
-                onclick: move |_| on_save.call(()),
-                super::icons::ActionIcon { name: "save", size: 14 }
-                if is_dirty {
-                    span { "Save" }
-                }
-            }
-            if draft.protocol == RequestProtocol::Http || draft.protocol == RequestProtocol::Grpc {
-                button {
-                    class: if sending { "btn btn-ghost btn-cancel" } else { "btn btn-send" },
-                    r#type: "button",
-                    title: if sending { "Cancel in-flight request" } else { "Send request (⌘↵)" },
-                    onclick: move |_| on_send.call(()),
-                    if sending {
-                        span { class: "loading-spinner-cancel" }
-                        span { "Cancel" }
-                    } else if draft.protocol == RequestProtocol::Grpc {
-                        "Invoke"
-                    } else {
-                        super::icons::ActionIcon { name: "bolt", size: 15, style: "margin-right: 4px;".to_string() }
-                        span { "Send" }
-                    }
-                }
-            } else if draft.protocol == RequestProtocol::Sse {
-                button {
-                    class: if sending { "btn btn-ghost btn-cancel" } else { "btn btn-send" },
-                    r#type: "button",
-                    title: if sending { "Disconnect SSE stream" } else { "Connect & stream SSE events" },
-                    onclick: move |_| {
                         if sending {
-                            on_protocol_action.call("sse_stop".into());
+                            span { class: "loading-spinner-cancel" }
+                            span { "Disconnect" }
                         } else {
-                            on_protocol_action.call("sse_listen".into());
+                            super::icons::ActionIcon { name: "bolt", size: 15, style: "margin-right: 4px;".to_string() }
+                            span { "Stream" }
                         }
-                    },
-                    if sending {
-                        span { class: "loading-spinner-cancel" }
-                        span { "Disconnect" }
-                    } else {
-                        super::icons::ActionIcon { name: "bolt", size: 15, style: "margin-right: 4px;".to_string() }
-                        span { "Stream" }
                     }
                 }
             }
