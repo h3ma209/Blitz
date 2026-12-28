@@ -1609,7 +1609,11 @@ pub fn get_team_activity_ex(
                 continue;
             }
 
-            if let Some(existing) = members.iter_mut().find(|m| m.name == name && m.email == email) {
+            // One person per email: the author name differs between machines and GitHub's web
+            // editor. The log is newest first, so the latest name is the one kept.
+            if let Some(existing) = members.iter_mut().find(|m| {
+                m.email.eq_ignore_ascii_case(&email) && (!email.is_empty() || m.name == name)
+            }) {
                 existing.commit_count += 1;
             } else {
                 members.push(TeamMember {
@@ -2125,6 +2129,11 @@ mod tests {
             return;
         }
 
+        // The same email under an older name is still one member, shown with the latest name.
+        let old_name = ["-c", "user.name=Old Name", "commit", "--allow-empty", "-m", "old name"];
+        run_git(&root, &old_name).unwrap();
+        run_git(&root, &["commit", "--allow-empty", "-m", "new name"]).unwrap();
+
         // Add a commit from a bot / noreply user
         fs::write(root.join("bot.txt"), "bot action").unwrap();
         let _ = run_git(&root, &["add", "bot.txt"]);
@@ -2147,6 +2156,7 @@ mod tests {
         if let Ok(activity) = get_team_activity(&root, 10) {
             assert!(!activity.members.is_empty(), "should list members");
             assert_eq!(activity.members[0].name, "Test");
+            assert_eq!(activity.members.len(), 1, "one member per email");
             // Noreply user web-flow must NOT be listed in members
             assert!(
                 !activity.members.iter().any(|m| m.email.contains("noreply") || m.name == "web-flow"),
