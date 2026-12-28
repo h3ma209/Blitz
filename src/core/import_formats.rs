@@ -7,7 +7,7 @@
 //! - Vault secrets
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -185,6 +185,35 @@ pub fn import_auto_bundle(text: &str) -> Result<ImportBundle, ImpexError> {
     Err(ImpexError::Unsupported(
         "unrecognized format (expected Postman, Bruno, Yaak, OpenAPI, HAR, or cURL)".into(),
     ))
+}
+
+/// Read dropped or picked paths and merge everything recognised into one bundle.
+/// The format comes from the file content, never from its name. A folder must be a Bruno
+/// collection. Returns the bundle and one message per path that could not be imported.
+pub fn import_paths(paths: &[PathBuf]) -> (ImportBundle, Vec<String>) {
+    let mut merged = ImportBundle::default();
+    let mut errors = Vec::new();
+    for path in paths {
+        let result = if path.is_dir() {
+            if path.join("bruno.json").is_file() || path.join("collection.bru").is_file() {
+                import_bruno_dir(path).map_err(|e| e.to_string())
+            } else {
+                Err("not a Bruno collection folder".to_string())
+            }
+        } else {
+            std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|text| import_auto_bundle(&text).map_err(|e| e.to_string()))
+        };
+        match result {
+            Ok(bundle) => merged.merge(bundle),
+            Err(e) => {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                errors.push(format!("{name}: {e}"));
+            }
+        }
+    }
+    (merged, errors)
 }
 
 /// Import an entire Bruno workspace directory (`bruno.json`, `collection.bru`,
@@ -1682,5 +1711,32 @@ mod tests {
         assert_eq!(dir_bundle.environments[0].name, "Staging");
         assert_eq!(dir_bundle.vault_secrets[0].0, "jwt_secret");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_paths_detects_by_content_and_reports_bad_files() {
+        let dir = std::env::temp_dir().join(format!("blitz-import-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("plain")).unwrap();
+        let exported =
+            crate::core::export_collection_v21(&Collection::new("From Blitz")).unwrap();
+        // Extension is deliberately wrong: only the content counts.
+        std::fs::write(dir.join("a.txt"), exported).unwrap();
+        std::fs::write(
+            dir.join("b.json"),
+            r#"{"openapi":"3.0.0","info":{"title":"Pets","version":"1"},"paths":{}}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("c.json"), r#"{"hello":1}"#).unwrap();
+        let paths: Vec<PathBuf> =
+            ["a.txt", "b.json", "c.json", "plain"].iter().map(|n| dir.join(n)).collect();
+
+        let (bundle, errors) = import_paths(&paths);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let names: Vec<_> = bundle.collections.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["From Blitz", "Pets"]);
+        assert_eq!(errors.len(), 2);
+        assert!(errors[0].starts_with("c.json: "));
+        assert_eq!(errors[1], "plain: not a Bruno collection folder");
     }
 }

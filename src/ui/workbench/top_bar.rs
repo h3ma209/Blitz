@@ -6,7 +6,7 @@ use crate::core::{
     import_auto_bundle, import_bruno_dir, import_environment_texts,
     interceptor_limits_blurb, open_browser_url, push_history, routes_from_collections,
     start_capture_proxy, start_mock, upsert_environments, HistoryEntry,
-    HttpMethod, ImportBundle, RequestDraft, UiSettings, WorkbenchLayout, default_zoom_percent,
+    HttpMethod, RequestDraft, UiSettings, WorkbenchLayout, default_zoom_percent,
     HISTORY_MAX,
 };
 use crate::ui::env_selector::EnvSelector;
@@ -147,39 +147,8 @@ pub fn TopBar(st: WorkbenchState) -> Element {
                                             is_loading.set(false);
                                             return;
                                         };
-                                        let mut merged = ImportBundle::default();
-                                        let mut errs = Vec::new();
-                                        for path in paths {
-                                            match std::fs::read_to_string(&path) {
-                                                Ok(text) => match import_auto_bundle(&text) {
-                                                    Ok(bundle) => merged.merge(bundle),
-                                                    Err(e) => errs.push(format!(
-                                                        "{}: {e}",
-                                                        path.file_name()
-                                                            .and_then(|s| s.to_str())
-                                                            .unwrap_or("file")
-                                                    )),
-                                                },
-                                                Err(e) => errs.push(format!(
-                                                    "{}: {e}",
-                                                    path.display()
-                                                )),
-                                            }
-                                        }
-                                        let summary = if !merged.is_empty() {
-                                            st.apply_import_bundle(merged)
-                                        } else {
-                                            "nothing imported".to_string()
-                                        };
+                                        st.import_paths(&paths);
                                         is_loading.set(false);
-                                        if errs.is_empty() {
-                                            status_msg.set(summary);
-                                        } else {
-                                            status_msg.set(format!(
-                                                "{summary}; errors: {}",
-                                                errs.join("; ")
-                                            ));
-                                        }
                                     });
                                 },
                                 "Import Postman / Bruno / Yaak…"

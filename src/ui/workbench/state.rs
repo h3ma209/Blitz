@@ -1054,6 +1054,23 @@ impl WorkbenchState {
         summary
     }
 
+    /// Import files or Bruno folders (File menu, or dropped on the sidebar) and report the outcome.
+    pub fn import_paths(&mut self, paths: &[std::path::PathBuf]) {
+        let (bundle, errors) = crate::core::import_paths(paths);
+        let mut msg = if bundle.is_empty() {
+            "nothing imported".to_string()
+        } else {
+            self.apply_import_bundle(bundle)
+        };
+        if !errors.is_empty() {
+            msg = format!("{msg}; errors: {}", errors.join("; "));
+        }
+        // The save that follows an import replaces the status line, so show a toast too.
+        let level = if errors.is_empty() { ToastLevel::Success } else { ToastLevel::Error };
+        self.notify(msg.clone(), level);
+        self.status_msg.set(msg);
+    }
+
     /// Immediately flush view/settings state to disk without rewriting multi-MB collections.
     pub fn persist_view_now(&mut self) {
         {

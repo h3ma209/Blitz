@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 
 use super::DismissBackdrop;
@@ -145,11 +146,14 @@ pub fn Sidebar(
     history: Signal<Vec<HistoryEntry>>,
     #[props(default = true)] history_collapsed: bool,
     on_event: EventHandler<SidebarEvent>,
+    /// Files or folders dropped from the OS onto the sidebar.
+    on_drop_files: EventHandler<Vec<std::path::PathBuf>>,
 ) -> Element {
     // Empty = all folded (Postman-style). Parent remounts via `key=fold_epoch` to refold.
     let mut expanded = use_signal(HashSet::<Uuid>::new);
     let mut dragging = use_signal(|| None::<Uuid>);
     let mut drop_target = use_signal(|| None::<Uuid>);
+    let mut file_over = use_signal(|| false);
     let mut ctx_menu = use_signal(|| None::<ContextMenuState>);
     let mut renaming_id = use_signal(|| None::<Uuid>);
     let mut rename_draft = use_signal(String::new);
@@ -255,7 +259,7 @@ pub fn Sidebar(
 
     rsx! {
         aside {
-            class: "sidebar",
+            class: if file_over() { "sidebar file-over" } else { "sidebar" },
             tabindex: "0",
             onkeydown: move |evt| {
                 if evt.key() == Key::Escape {
@@ -282,6 +286,26 @@ pub fn Sidebar(
                 if renaming_id().is_some() {
                     renaming_id.set(None);
                     rename_draft.set(String::new());
+                }
+            },
+            ondragover: move |evt| {
+                if dragging().is_none() && !file_over() && !evt.files().is_empty() {
+                    evt.prevent_default();
+                    file_over.set(true);
+                }
+            },
+            ondragleave: move |_| {
+                if file_over() {
+                    file_over.set(false);
+                }
+            },
+            ondrop: move |evt| {
+                evt.prevent_default();
+                file_over.set(false);
+                // `evt.files()` keeps the paths of the last file drag, so in-app drags (tabs, rows)
+                // must be told apart by the browser's own file list.
+                if dragging().is_none() && !evt.data_transfer().files().is_empty() {
+                    on_drop_files.call(evt.files().iter().map(|f| f.path()).collect());
                 }
             },
             oncontextmenu: move |evt| {
@@ -532,7 +556,7 @@ pub fn Sidebar(
                     },
                     p {
                         if search().trim().is_empty() {
-                            "No collections yet."
+                            "No collections yet. Drop a Postman, Bruno, Yaak, OpenAPI or HAR file here."
                         } else {
                             "No items match \"{search}\"."
                         }
@@ -942,7 +966,10 @@ pub fn Sidebar(
                                     },
                                     ondrop: move |evt| {
                                         evt.prevent_default();
-                                        evt.stop_propagation();
+                                        // A file from the OS bubbles up to the sidebar's import handler.
+                                        if dragging().is_some() {
+                                            evt.stop_propagation();
+                                        }
                                         if can_drop {
                                             if let Some(src) = dragging() {
                                                 let sel = selected_ids();

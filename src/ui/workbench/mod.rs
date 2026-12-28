@@ -2986,6 +2986,10 @@ pub fn Workbench() -> Element {
                     history: history,
                     history_collapsed: app_settings().ui.history_collapsed,
                     on_event: on_sidebar,
+                    on_drop_files: move |paths: Vec<std::path::PathBuf>| {
+                        let mut st = st;
+                        st.import_paths(&paths);
+                    },
                 }
                 div {
                     class: if sidebar_drag().is_some() {

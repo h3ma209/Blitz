@@ -1604,6 +1604,17 @@ button.env-menu-row:hover,
   overflow: hidden;
 }
 
+.sidebar.file-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  background: var(--accent-soft);
+}
+
+/* Keeps dragleave from firing on every child the pointer crosses. */
+.sidebar.file-over * {
+  pointer-events: none;
+}
+
 .sidebar-collections {
   flex: 1 1 auto;
   min-height: 0;

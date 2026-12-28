@@ -104,7 +104,7 @@ pub use impex::{
 pub use json_lint::{beautify_json_body, format_json_body, lint_json_body};
 pub use json_query::{query_json, root_keys, scalar_or_compact_json};
 pub use impex::reconcile_openapi3_collection;
-pub use import_formats::{import_auto_bundle, import_bruno_dir, ImportBundle};
+pub use import_formats::{import_auto_bundle, import_bruno_dir, import_paths, ImportBundle};
 pub use mock_server::{
     routes_from_collections, save_example_to_request, start_mock, start_mock_with_options,
     MockFaultConfig, MockHandle, MockRoute,
