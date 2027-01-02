@@ -3602,8 +3602,17 @@ button.env-menu-row:hover,
 }
 
 .request-row .var-hover-host {
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   min-width: 120px;
+}
+
+/* One group, so the buttons wrap together and stay right-aligned in a narrow pane */
+.request-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 select,
@@ -3864,14 +3873,8 @@ textarea:focus {
   border-bottom: 1px solid var(--surface-border);
   background: var(--surface-panel);
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  flex-wrap: wrap;
   flex-shrink: 0;
-  scrollbar-width: none;
-}
-
-.builder-tabs::-webkit-scrollbar {
-  display: none;
 }
 
 .builder-tab {
@@ -4709,6 +4712,7 @@ details.json-fold:not([open]) > summary .json-fold-close-comma {
   font-size: var(--fs-caption);
   line-height: var(--lh-body);
   margin: var(--space-1) 0;
+  overflow-wrap: anywhere;
 }
 
 .env-manager-overlay {
