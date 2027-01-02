@@ -1531,56 +1531,61 @@ fn take_item_from_items(items: &mut Vec<CollectionItem>, id: Uuid) -> Option<Col
     None
 }
 
+/// Find the mutable `items` vec for a collection or folder without moving `CollectionItem`
+/// by value across recursive stack frames (prevents stack exhaustion on Windows' 1 MB stack).
+fn find_items_vec_mut(
+    collections: &mut [Collection],
+    parent_id: Uuid,
+) -> Option<&mut Vec<CollectionItem>> {
+    for col in collections.iter_mut() {
+        if col.id == parent_id {
+            return Some(&mut col.items);
+        }
+        if let Some(target) = find_folder_items_mut(&mut col.items, parent_id) {
+            return Some(target);
+        }
+    }
+    None
+}
+
+fn find_folder_items_mut(
+    items: &mut [CollectionItem],
+    parent_id: Uuid,
+) -> Option<&mut Vec<CollectionItem>> {
+    let mut stack: Vec<&mut Vec<CollectionItem>> = Vec::new();
+    for item in items.iter_mut() {
+        if let CollectionItem::Folder(f) = item {
+            if f.id == parent_id {
+                return Some(&mut f.items);
+            }
+            stack.push(&mut f.items);
+        }
+    }
+    while let Some(level) = stack.pop() {
+        for item in level.iter_mut() {
+            if let CollectionItem::Folder(f) = item {
+                if f.id == parent_id {
+                    return Some(&mut f.items);
+                }
+                stack.push(&mut f.items);
+            }
+        }
+    }
+    None
+}
+
 #[allow(clippy::result_large_err)]
 fn try_insert_item_under(
     collections: &mut [Collection],
     parent_id: Uuid,
     item: CollectionItem,
 ) -> Result<(), CollectionItem> {
-    let mut pending = Some(item);
-    for col in collections.iter_mut() {
-        if col.id == parent_id {
-            if let Some(it) = pending.take() {
-                col.items.push(it);
-                return Ok(());
-            }
-        }
-        if let Some(it) = pending.take() {
-            match try_insert_under_items(&mut col.items, parent_id, it) {
-                Ok(()) => return Ok(()),
-                Err(back) => pending = Some(back),
-            }
-        }
+    if let Some(target) = find_items_vec_mut(collections, parent_id) {
+        target.push(item);
+        Ok(())
+    } else {
+        Err(item)
     }
-    Err(pending.expect("item not consumed"))
-}
-
-#[allow(clippy::result_large_err)]
-fn try_insert_under_items(
-    items: &mut [CollectionItem],
-    parent_id: Uuid,
-    item: CollectionItem,
-) -> Result<(), CollectionItem> {
-    for existing in items.iter_mut() {
-        if let CollectionItem::Folder(f) = existing {
-            if f.id == parent_id {
-                f.items.push(item);
-                return Ok(());
-            }
-        }
-    }
-    let mut pending = Some(item);
-    for existing in items.iter_mut() {
-        if let CollectionItem::Folder(f) = existing {
-            if let Some(it) = pending.take() {
-                match try_insert_under_items(&mut f.items, parent_id, it) {
-                    Ok(()) => return Ok(()),
-                    Err(back) => pending = Some(back),
-                }
-            }
-        }
-    }
-    Err(pending.expect("item not consumed"))
 }
 
 fn duplicate_item_in_items(items: &mut Vec<CollectionItem>, id: Uuid) -> Option<Uuid> {

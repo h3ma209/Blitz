@@ -1143,6 +1143,25 @@ pub fn import_curl(text: &str) -> Result<RequestDraft, ImpexError> {
                 continue;
             }
         }
+        if tok == "--data-urlencode" {
+            if let Some(b) = tokens.get(i + 1) {
+                if draft.body_mode != BodyMode::Urlencoded {
+                    draft
+                        .body_urlencoded
+                        .retain(|kv| !kv.key.is_empty() || !kv.value.is_empty());
+                    draft.body_mode = BodyMode::Urlencoded;
+                }
+                let (k, v) = b.split_once('=').unwrap_or((b.as_str(), ""));
+                draft.body_urlencoded.push(KeyValue::new(k, v));
+                draft.method = if matches!(draft.method, HttpMethod::Get) {
+                    HttpMethod::Post
+                } else {
+                    draft.method
+                };
+                i += 2;
+                continue;
+            }
+        }
         if tok == "-d" || tok == "--data" || tok == "--data-raw" || tok == "--data-binary" {
             if let Some(b) = tokens.get(i + 1) {
                 draft.body_mode = BodyMode::Raw;
@@ -1194,6 +1213,17 @@ fn shellish_tokens(s: &str) -> Vec<String> {
                         // Line continuation: ignore newline
                     } else if n == '\n' {
                         // Line continuation: ignore newline
+                    } else if !in_double && (n == ' ' || n == '\t') {
+                        // Single-line pasted continuation (`\ --header`): treat as token separator.
+                        if !cur.is_empty() {
+                            out.push(std::mem::take(&mut cur));
+                        }
+                    } else if !in_double && n == '-' {
+                        // Single-line pasted continuation where newline was stripped (`\--header`).
+                        if !cur.is_empty() {
+                            out.push(std::mem::take(&mut cur));
+                        }
+                        cur.push('-');
                     } else {
                         cur.push(n);
                     }
@@ -1201,7 +1231,7 @@ fn shellish_tokens(s: &str) -> Vec<String> {
             }
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
-            ' ' | '\t' | '\n' if !in_single && !in_double => {
+            ' ' | '\t' | '\n' | '\r' if !in_single && !in_double => {
                 if !cur.is_empty() {
                     out.push(std::mem::take(&mut cur));
                 }
@@ -1793,6 +1823,47 @@ mod import_extra_tests {
         assert_eq!(d.url, "https://example.com/api");
         assert!(d.headers.iter().any(|h| h.key == "Authorization" && h.value == "Bearer token123"));
         assert_eq!(d.body, "{\"x\":1}");
+    }
+
+    #[test]
+    fn curl_postman_data_urlencode_and_headers() {
+        let cmd = "curl --location 'https://auth.example.com/realms/OpenID/protocol/openid-connect/token' \\\n\
+--header 'Cookie: AUTH_SESSION_ID=example-session-id' \\\n\
+--header 'Content-Type: application/x-www-form-urlencoded' \\\n\
+--data-urlencode 'grant_type=client_credentials' \\\n\
+--data-urlencode 'client_id=my-client' \\\n\
+--data-urlencode 'client_secret=my-secret'";
+        let d = import_curl(cmd).unwrap();
+        assert_eq!(d.method, HttpMethod::Post);
+        assert_eq!(
+            d.url,
+            "https://auth.example.com/realms/OpenID/protocol/openid-connect/token"
+        );
+        assert_eq!(d.body_mode, BodyMode::Urlencoded);
+        assert!(d
+            .headers
+            .iter()
+            .any(|h| h.key == "Cookie" && h.value == "AUTH_SESSION_ID=example-session-id"));
+        assert!(d
+            .headers
+            .iter()
+            .any(|h| h.key == "Content-Type" && h.value == "application/x-www-form-urlencoded"));
+        assert_eq!(d.body_urlencoded.len(), 3);
+        assert_eq!(d.body_urlencoded[0].key, "grant_type");
+        assert_eq!(d.body_urlencoded[0].value, "client_credentials");
+        assert_eq!(d.body_urlencoded[1].key, "client_id");
+        assert_eq!(d.body_urlencoded[1].value, "my-client");
+        assert_eq!(d.body_urlencoded[2].key, "client_secret");
+        assert_eq!(d.body_urlencoded[2].value, "my-secret");
+
+        // Same command with newlines stripped by a single-line URL <input>
+        let flat = cmd.replace('\n', "");
+        let d2 = import_curl(&flat).unwrap();
+        assert_eq!(d2.method, HttpMethod::Post);
+        assert_eq!(d2.body_mode, BodyMode::Urlencoded);
+        assert_eq!(d2.body_urlencoded.len(), 3);
+        assert!(d2.headers.iter().any(|h| h.key == "Content-Type"));
+        assert!(d2.headers.iter().any(|h| h.key == "Cookie"));
     }
 
     #[test]
