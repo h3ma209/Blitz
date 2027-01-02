@@ -1,5 +1,49 @@
 [
   {
+    "version": "0.2.53",
+    "date": "2027-01-02",
+    "headline": "Sidebar Drag-and-Drop Import, Collection Run History & cURL/UI Fixes",
+    "summary": "Drop collection files or Bruno folders directly onto the sidebar to import by content, browse your last 20 Collection Runner results in a new local History tab, and enjoy fixes for Postman cURL --data-urlencode imports, narrow request panes, Team Activity freezes, and Windows tree insertion.",
+    "sections": [
+      {
+        "title": "Sidebar Drag-and-Drop Import (#42)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "request",
+        "action_label": "Open Workspace",
+        "items": [
+          "Drop Postman, Bruno, Yaak, OpenAPI, or HAR files — or a Bruno collection folder — anywhere onto the sidebar to import them in one step",
+          "Detects formats strictly from file content rather than file extensions, merges recognized bundles, and reports per-file errors cleanly via toast and status line",
+          "Shared import_paths helper powers both sidebar drag-and-drop and File → Import Postman / Bruno / Yaak…"
+        ]
+      },
+      {
+        "title": "Collection Run History Tab (#43)",
+        "kind": "feature",
+        "credit": "thinhdnn",
+        "action": "runner",
+        "action_label": "Open Runner",
+        "items": [
+          "New History tab inside Collection Editor stores the last 20 Collection Runner runs per collection as atomic JSON files under <data root>/runs/<collection id>/ (local-only, never pushed to Git sync)",
+          "Displays timestamp, environment, passed/failed counts, total duration, and Stopped status; click any run to inspect its full RunnerResultsView, or double-click Clear history to wipe"
+        ]
+      },
+      {
+        "title": "Bug Fixes & Hardening",
+        "kind": "fix",
+        "credit": "thinhdnn, ziuKhan",
+        "items": [
+          "Added --data-urlencode parsing to import_curl and fixed CRLF / single-line stripped-newline continuations so Postman-exported form-urlencoded requests and headers import intact (#53)",
+          "Replaced recursive try_insert_item_under with an iterative folder lookup to avoid moving large CollectionItem values across stack frames on Windows' 1 MB stack (#52)",
+          "Wrapped narrow-pane request actions into a right-aligned group and let builder tabs wrap cleanly instead of clipping (#51, fixes #50)",
+          "Clipped long Team Activity diff lines to 500 characters so huge single-line JSON values do not freeze the webview (#45, fixes #48)",
+          "Deduplicated Team Members by case-insensitive email, keeping the latest author name (#46, fixes #49)",
+          "Added padding and pill styling to What's New .badge elements (#44, fixes #47)"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.2.52",
     "date": "2026-12-27",
     "headline": "Run Collection Context Menu, CRUD Layout & Clippy Cleanup",
