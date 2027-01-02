@@ -13180,6 +13180,19 @@ kbd,
   flex-wrap: wrap;
 }
 
+.badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .whats-new-ver-badge {
   background: var(--accent-soft);
   color: var(--accent);
