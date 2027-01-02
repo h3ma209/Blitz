@@ -42,7 +42,7 @@ pub struct RunnerItemResult {
     pub iteration: usize,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RunnerReport {
     pub results: Vec<RunnerItemResult>,
     pub console: Vec<ConsoleLine>,
